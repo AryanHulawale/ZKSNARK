@@ -1,0 +1,500 @@
+/* The admin console. */
+
+.admin {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.admin > main {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+/* ---- overview ---- */
+
+.in-force h1 {
+  font-size: var(--step-3);
+}
+
+.lately > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.lately > li > .icon {
+  margin-top: 0.12rem;
+  color: var(--slate);
+}
+
+.lately > li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.first-steps > li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.first-steps > li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.step-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid var(--edge);
+  border-radius: 50%;
+}
+
+.done > .step-mark {
+  border-color: var(--proved);
+  background: var(--proved);
+  color: var(--card);
+}
+
+/* ---- zones: the list beside a map that fills the rest of the window ---- */
+
+.zones {
+  display: grid;
+  grid-template-columns: 22rem minmax(0, 1fr);
+}
+
+.admin:has(> .zones) {
+  height: 100dvh;
+}
+
+.zones-side {
+  overflow-y: auto;
+  border-right: 1px solid var(--rule);
+  background: var(--card);
+}
+
+.zones-side header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 1rem 1rem 0.85rem 1.25rem;
+  background: var(--card);
+}
+
+.zones-side > .note {
+  margin: 0 1.25rem 1.25rem;
+}
+
+.zone-editor > .note {
+  margin-block: 1rem 1.1rem;
+}
+
+.crossed {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.crossed + p,
+.zones-side .note strong + p {
+  margin-top: 0.35rem;
+}
+
+.zones-side h1 {
+  min-width: 0;
+  font-size: var(--step-2);
+  overflow-wrap: anywhere;
+}
+
+.zones-side header > .button:last-child:not(.square) {
+  margin-left: auto;
+}
+
+.zone-list {
+  padding: 0 0.6rem 1rem;
+  list-style: none;
+}
+
+.zone-list button {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.6rem 0.65rem;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.zone-list button:hover {
+  background: light-dark(#eef2f9, #1a2440);
+}
+
+.zone-list button > span:not(.badge) {
+  flex: 1;
+  min-width: 0;
+}
+
+.zone-list .icon {
+  color: var(--intaglio);
+}
+
+.zone-editor {
+  padding: 0 1.25rem 1.5rem;
+}
+
+.zone-editor header {
+  margin: 0 -1.25rem 0.35rem;
+  padding-left: 0.8rem;
+}
+
+.zone-centre {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.zone-centre label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-weight: 650;
+}
+
+.zone-centre input {
+  width: 100%;
+}
+
+.zone-editor .actions {
+  margin-top: 1.5rem;
+}
+
+.grid-map {
+  position: relative;
+  min-width: 0;
+}
+
+.grid-map .map {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.grid-map.placing .map {
+  cursor: crosshair;
+}
+
+.map-tip {
+  position: absolute;
+  top: 0.9rem;
+  left: 50%;
+  z-index: 1;
+  width: max-content;
+  max-width: calc(100% - 7rem);
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  background: light-dark(#16213f, #dfe6f8);
+  color: light-dark(#fff, #101a35);
+  font-size: var(--step--1);
+  font-weight: 600;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.map-here {
+  position: absolute;
+  bottom: 1.6rem;
+  left: 0.65rem;
+  z-index: 1;
+}
+
+/* ---- verifiers ---- */
+
+.table.verifiers td {
+  vertical-align: middle;
+}
+
+.verifiers .badge + .sub {
+  margin-top: 0.2rem;
+}
+
+.verifier-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.verifier-actions .button {
+  margin-left: 0.3rem;
+}
+
+.dialog-left {
+  margin-right: auto;
+}
+
+.read-out {
+  margin: 0.35rem 0 1.25rem;
+}
+
+.read-out-key {
+  margin: 0.6rem 0;
+  padding: 0.85rem;
+  border-radius: 10px;
+  background: var(--intaglio-wash);
+  font-size: 1.1875rem;
+  text-align: center;
+}
+
+
+.token-steps {
+  display: grid;
+  gap: 0.4rem;
+  padding-left: 1.3rem;
+}
+
+/* ---- limits ---- */
+
+.limits .stack {
+  max-width: 56rem;
+}
+
+.limits .segmented {
+  white-space: nowrap;
+}
+
+.limit {
+  padding: 1rem 1.25rem;
+}
+
+.limit + .limit {
+  border-top: 1px solid var(--rule);
+}
+
+.limit > :first-child {
+  max-width: 32rem;
+}
+
+.limit .button {
+  margin-top: 0.6rem;
+}
+
+.limit-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.limit-value {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.limit-value input[type="number"] {
+  width: 5.5rem;
+}
+
+.limit-value .small {
+  min-width: 5.2rem;
+}
+
+/* ---- the log ---- */
+
+.log-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1.25rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.log-filter input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+/* ---- the changes waiting to be published ---- */
+
+.publish {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.8rem 2rem;
+  border-top: 1px solid light-dark(#b9c7ee, #34487f);
+  background: var(--intaglio-wash);
+}
+
+.publish > .icon {
+  color: var(--intaglio);
+}
+
+.publish > p {
+  flex: 1;
+  min-width: 0;
+}
+
+.publish > p .sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.publish > .actions {
+  flex: none;
+}
+
+.publish-changes {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.9rem;
+  padding: 0;
+  list-style: none;
+}
+
+.publish-changes li {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.publish-changes .icon {
+  margin-top: 0.2rem;
+  color: var(--intaglio);
+}
+
+.publish .dialog .error {
+  margin-top: 0.9rem;
+}
+
+@media (max-width: 60rem) {
+  .admin {
+    min-height: calc(100dvh - 7.3rem);
+  }
+
+  .admin:has(> .zones) {
+    height: auto;
+  }
+
+  .zones {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+  }
+
+  .zones-side {
+    overflow: visible;
+    border-right: 0;
+  }
+
+  .zones-side header {
+    position: static;
+  }
+
+  .grid-map .map {
+    height: 44dvh;
+  }
+
+  .publish {
+    bottom: calc(3.75rem + env(safe-area-inset-bottom, 0px));
+    padding-inline: 1rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  .lately > li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.1rem 0.75rem;
+  }
+
+  .lately > li > time {
+    grid-column: 2;
+  }
+
+  /* A verifier is a block of its own: its name and standing, its key, then what can be done. */
+  .verifiers,
+  .verifiers tbody {
+    display: block;
+  }
+
+  .verifiers thead {
+    display: none;
+  }
+
+  .verifiers tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.35rem 1rem;
+    padding: 0.9rem 1rem;
+  }
+
+  .verifiers tr + tr {
+    border-top: 1px solid var(--rule);
+  }
+
+  .table.verifiers td {
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .verifiers td:nth-child(3) {
+    grid-row: 1;
+    grid-column: 2;
+    text-align: right;
+  }
+
+  .verifiers .verifier-key,
+  .verifiers .verifier-actions {
+    grid-column: 1 / -1;
+  }
+
+  .verifiers .verifier-actions {
+    margin-top: 0.35rem;
+    text-align: left;
+  }
+
+  .verifiers .verifier-actions .button:first-child {
+    margin-left: 0;
+  }
+
+  .publish {
+    flex-wrap: wrap;
+  }
+
+  .publish > .actions {
+    flex-basis: 100%;
+  }
+
+  .publish > .actions .button {
+    flex: 1;
+  }
+
+  .limit {
+    display: block;
+  }
+
+  .limit-value {
+    margin-top: 0.7rem;
+  }
+
+  .first-steps > li {
+    flex-wrap: wrap;
+  }
+
+  .first-steps .button {
+    margin-left: 2.75rem;
+  }
+}

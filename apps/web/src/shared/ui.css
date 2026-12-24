@@ -1,0 +1,1439 @@
+/* The parts every screen is made of. */
+
+/* ---- buttons ---- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.375rem;
+  padding: 0.35rem 0.95rem;
+  border: 1px solid var(--press);
+  border-radius: var(--round);
+  background: var(--press);
+  color: #fff;
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+
+.button:hover {
+  border-color: var(--press-hover);
+  background: var(--press-hover);
+}
+
+.button.secondary {
+  border-color: light-dark(#c5cddb, #3a4767);
+  background: var(--card);
+  color: var(--ink);
+}
+
+.button.secondary:hover {
+  border-color: var(--edge);
+  background: var(--sunken);
+}
+
+.button.quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--slate);
+}
+
+.button.quiet:hover {
+  background: light-dark(#e8ecf4, #1c2741);
+  color: var(--ink);
+}
+
+.button.danger {
+  border-color: var(--danger-press);
+  background: var(--danger-press);
+}
+
+.button.danger:hover {
+  border-color: #931a25;
+  background: #931a25;
+}
+
+.button.compact {
+  min-height: 2rem;
+  padding: 0.2rem 0.7rem;
+  font-size: var(--step--1);
+}
+
+.button.wide {
+  width: 100%;
+}
+
+.button:has(> .icon:first-child):not(.square) {
+  padding-left: 0.75rem;
+}
+
+/* A button with only an icon in it; it needs an aria-label. */
+.button.square {
+  width: 2.375rem;
+  padding: 0;
+}
+
+.button.square.compact {
+  width: 2rem;
+}
+
+/* The arrow, pointing back. */
+.icon.back {
+  transform: scaleX(-1);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--intaglio);
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.text-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.text-button.danger {
+  color: var(--danger);
+}
+
+.text-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 0.75rem;
+}
+
+.spinner {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* ---- fields ---- */
+
+input[type="text"],
+input[type="search"],
+input[type="password"],
+input[type="number"],
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"],
+textarea,
+select {
+  min-height: 2.375rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--round);
+  background: var(--card);
+}
+
+select {
+  appearance: none;
+  padding-right: 2.1rem;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position: right 1rem center, right 0.7rem center;
+  background-size: 0.31rem 0.31rem;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+
+input::placeholder {
+  color: var(--faint);
+  opacity: 1;
+}
+
+input:is([type="text"], [type="search"], [type="password"], [type="number"], [type="date"], [type="time"], [type="datetime-local"]):hover,
+select:hover {
+  border-color: var(--slate);
+}
+
+input:disabled,
+select:disabled {
+  opacity: 0.55;
+}
+
+input[type="checkbox"]:not(.switch),
+input[type="radio"] {
+  accent-color: var(--press);
+}
+
+/* Slider.tsx says how far it is filled. */
+input[type="range"] {
+  --thumb: 1.125rem;
+  --track: light-dark(#d5dce8, #33415f);
+  height: 1.5rem;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+  appearance: none;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 0.3rem;
+  border-radius: 1rem;
+  background: linear-gradient(var(--press), var(--press)) 0 / calc(var(--filled, 0) * (100% - var(--thumb)) + var(--thumb) / 2) 100% no-repeat var(--track);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 0.3rem;
+  border-radius: 1rem;
+  background: var(--track);
+}
+
+input[type="range"]::-moz-range-progress {
+  height: 0.3rem;
+  border-radius: 1rem;
+  background: var(--press);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc((0.3rem - var(--thumb)) / 2);
+  border: 3px solid var(--press);
+  border-radius: 50%;
+  background: #fff;
+  appearance: none;
+}
+
+input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 3px solid var(--press);
+  border-radius: 50%;
+  background: #fff;
+}
+
+input[type="range"]:hover::-webkit-slider-thumb {
+  border-color: var(--press-hover);
+}
+
+.field {
+  min-width: 0;
+  margin: 0 0 1.1rem;
+  padding: 0;
+  border: 0;
+}
+
+.field:last-child {
+  margin-bottom: 0;
+}
+
+.field > label,
+.field-label {
+  display: block;
+  margin-bottom: 0.35rem;
+  padding: 0;
+  font-weight: 650;
+}
+
+.field > input:not([type="checkbox"]),
+.field > select {
+  width: 100%;
+}
+
+.field > p {
+  margin-top: 0.35rem;
+}
+
+/* A checkbox drawn as a switch. Use with role="switch". */
+.switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 2.5rem;
+  height: 1.45rem;
+  margin: 0;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: light-dark(#dfe5ee, #25304b);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(1.45rem - 6px);
+  height: calc(1.45rem - 6px);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(16 27 59 / 0.35);
+  transition: transform 0.15s;
+}
+
+.switch:checked {
+  border-color: var(--press);
+  background: var(--press);
+}
+
+.switch:checked::after {
+  transform: translateX(1.05rem);
+}
+
+/* A setting: what it does on the left, its switch or field on the right. */
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+
+.setting > :first-child {
+  min-width: 0;
+}
+
+.setting label {
+  font-weight: 650;
+}
+
+.setting p {
+  color: var(--slate);
+  font-size: var(--step--1);
+}
+
+/* ---- a choice drawn as one bar ---- */
+
+.segmented {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: calc(var(--round) + 2px);
+  background: light-dark(#e4e9f2, #1a2440);
+}
+
+.segmented label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2rem;
+  padding: 0.15rem 0.85rem;
+  border-radius: var(--round);
+  color: var(--slate);
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.segmented label:hover {
+  color: var(--ink);
+}
+
+.segmented label.chosen {
+  background: light-dark(#fff, #34426a);
+  box-shadow: 0 1px 2px light-dark(rgb(20 29 51 / 0.18), rgb(0 0 0 / 0.5));
+  color: var(--ink);
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--intaglio);
+  outline-offset: 1px;
+}
+
+.segmented.full {
+  display: flex;
+}
+
+/* ---- a page: its heading, then its panels ---- */
+
+.page {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 2rem 2rem 4rem;
+}
+
+.page.narrow {
+  max-width: 50rem;
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  margin-bottom: 1.5rem;
+}
+
+.page-head > div:first-child {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+
+.page-head p {
+  max-width: 44rem;
+  margin-top: 0.35rem;
+  color: var(--slate);
+}
+
+.stack {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.stack > * {
+  min-width: 0;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+/* ---- a panel ---- */
+
+.card {
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--round-card);
+  background: var(--card);
+}
+
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1.25rem;
+  padding: 1rem 1.25rem 0;
+}
+
+.card-head p {
+  margin-top: 0.15rem;
+  color: var(--slate);
+  font-size: var(--step--1);
+}
+
+.card-head > div:first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.card-body {
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+/* A row at the foot of a panel, for what to do with it. */
+.card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 0.75rem;
+  padding: 0.85rem 1.25rem;
+  border-top: 1px solid var(--rule);
+}
+
+/* A list or table that fills its panel from edge to edge. */
+.card-head + .rows,
+.card-head + .table-scroll {
+  margin-top: 0.9rem;
+  border-top: 1px solid var(--rule);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows > li {
+  padding: 0.8rem 1.25rem;
+}
+
+.rows > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+/* ---- tables ---- */
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.card > .table-scroll:first-child {
+  border-radius: 11px 11px 0 0;
+}
+
+.card > .table-scroll:last-child {
+  border-bottom-left-radius: 11px;
+  border-bottom-right-radius: 11px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th {
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--sunken);
+  color: var(--slate);
+  font-size: var(--step--1);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table td {
+  padding: 0.7rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+.table tr:last-child > td {
+  border-bottom: 0;
+}
+
+.table :is(th, td):first-child {
+  padding-left: 1.25rem;
+}
+
+.table :is(th, td):last-child {
+  padding-right: 1.25rem;
+}
+
+/* A second line under the main one in a cell or a row. */
+.sub {
+  display: block;
+  color: var(--slate);
+  font-size: var(--step--1);
+}
+
+/* ---- badges: how something stands, in a word ---- */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 5px;
+  background: light-dark(#e8ecf4, #232e4a);
+  color: var(--slate);
+  font-size: var(--step--1);
+  font-weight: 650;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.badge.good {
+  background: var(--proved-wash);
+  color: var(--proved);
+}
+
+.badge.wait {
+  background: var(--waiting-wash);
+  color: var(--waiting);
+}
+
+.badge.bad {
+  background: var(--danger-wash);
+  color: var(--danger);
+}
+
+.badge.info {
+  background: var(--intaglio-wash);
+  color: var(--intaglio);
+}
+
+.badge .icon {
+  margin-left: -0.1rem;
+}
+
+.dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ---- a message on a page ---- */
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  background: var(--intaglio-wash);
+  color: var(--ink);
+}
+
+.note > .icon {
+  margin-top: 0.12rem;
+  color: var(--intaglio);
+}
+
+.note > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.note .actions {
+  margin-top: 0.65rem;
+}
+
+.note.good {
+  background: var(--proved-wash);
+}
+
+.note.good > .icon {
+  color: var(--proved);
+}
+
+.note.wait {
+  background: var(--waiting-wash);
+}
+
+.note.wait > .icon {
+  color: var(--waiting);
+}
+
+.note.bad {
+  background: var(--danger-wash);
+}
+
+.note.bad > .icon {
+  color: var(--danger);
+}
+
+/* ---- numbers worth a glance ---- */
+
+/* Four of them: in a row, or two by two, and never three and one. */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+@media (max-width: 70rem) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.stat {
+  padding: 0.95rem 1.1rem 0.9rem;
+}
+
+.stat dt {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--slate);
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+.stat dd {
+  margin: 0.35rem 0 0;
+  font-size: 1.625rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+.stat .sub {
+  margin-top: 0.15rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.stat {
+  position: relative;
+}
+
+.stat a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.stat a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--round-card);
+}
+
+.stat:has(a:hover) {
+  border-color: var(--edge);
+}
+
+.stat:has(a:focus-visible) {
+  outline: 2px solid var(--intaglio);
+}
+
+.stat a:focus-visible {
+  outline: none;
+}
+
+/* ---- a screen before it can be used ---- */
+
+.gate {
+  display: grid;
+  justify-content: center;
+  align-content: center;
+  min-height: min(100dvh, 56rem);
+  padding: 2.5rem 1rem 4rem;
+}
+
+.gate > .card {
+  width: min(27rem, calc(100vw - 2rem));
+  padding: 2rem;
+}
+
+.gate .seal {
+  margin-bottom: 1.25rem;
+}
+
+.gate h1 {
+  font-size: 1.5rem;
+}
+
+.gate .card > p {
+  margin-top: 0.6rem;
+  color: var(--slate);
+}
+
+.gate form,
+.gate .card > .actions {
+  margin-top: 1.4rem;
+}
+
+.gate form .error {
+  margin-bottom: 1rem;
+}
+
+.gate-foot {
+  max-width: 27rem;
+  margin-top: 1.1rem;
+  padding-inline: 0.5rem;
+  color: var(--slate);
+  font-size: var(--step--1);
+  text-align: center;
+}
+
+/* ---- nothing here yet ---- */
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.35rem;
+  padding: 2.25rem 1.5rem 2.5rem;
+  text-align: center;
+}
+
+.empty-mark {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-bottom: 0.5rem;
+  border-radius: 50%;
+  background: var(--intaglio-wash);
+  color: var(--intaglio);
+}
+
+.empty p {
+  max-width: 27rem;
+  color: var(--slate);
+}
+
+.empty .actions {
+  justify-content: center;
+  margin-top: 0.75rem;
+}
+
+/* ---- loading ---- */
+
+.loading {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.loading span {
+  height: 1.75rem;
+  border-radius: 8px;
+  background: light-dark(#e4e9f1, #182138);
+  animation: breathe 1.4s ease-in-out infinite alternate;
+}
+
+.loading span:nth-child(1) {
+  width: 14rem;
+}
+
+.loading span:nth-child(2) {
+  height: 7rem;
+}
+
+.loading span:nth-child(3) {
+  height: 14rem;
+}
+
+@keyframes breathe {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* ---- a short list of facts: what each is, and how it stands ---- */
+
+.facts {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: 9.25rem minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.facts dt {
+  color: var(--slate);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+/* For a narrow panel: each name above its fact. */
+.facts.stacked > div {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.05rem;
+}
+
+.facts.stacked dt {
+  font-size: var(--step--1);
+}
+
+@media (max-width: 27rem) {
+  .facts > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .facts dt {
+    font-size: var(--step--1);
+  }
+}
+
+/* ---- the parts of a screen, one at a time ---- */
+
+.tabs {
+  display: flex;
+  gap: 1.5rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--rule);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs :is(button, a) {
+  padding: 0.55rem 0 0.6rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--slate);
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tabs :is(button, a):hover {
+  color: var(--ink);
+}
+
+.tabs [aria-current] {
+  border-bottom-color: var(--intaglio);
+  color: var(--intaglio);
+}
+
+/* ---- dialogs ---- */
+
+.dialog {
+  width: min(30rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--shadow-high);
+  color: var(--ink);
+}
+
+.dialog::backdrop {
+  background: rgb(9 14 30 / 0.55);
+}
+
+.dialog[open] {
+  animation: arrive 0.16s ease-out;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 1.25rem 0 1.4rem;
+}
+
+.dialog-head h2 {
+  padding-top: 0.2rem;
+  font-size: 1.1875rem;
+}
+
+.dialog-body {
+  padding: 0.5rem 1.4rem 1.25rem;
+}
+
+.dialog-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding: 0.9rem 1.4rem;
+  border-top: 1px solid var(--rule);
+}
+
+/* ---- what just happened ---- */
+
+.toasts {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 60;
+  display: grid;
+  gap: 0.6rem;
+  justify-items: end;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: min(26rem, calc(100vw - 2.5rem));
+  padding: 0.7rem 1rem;
+  border-radius: 10px;
+  background: light-dark(#16213f, #dfe6f8);
+  box-shadow: var(--shadow-high);
+  color: light-dark(#fff, #101a35);
+  font-weight: 600;
+  animation: arrive 0.18s ease-out;
+}
+
+.toast.failed .icon {
+  color: light-dark(#ffc46b, #8a5300);
+}
+
+/* ---- a word of explanation behind an (i) ---- */
+
+.hint {
+  position: relative;
+  display: inline-flex;
+  vertical-align: -0.2em;
+}
+
+.hint > button {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.hint > button:hover,
+.hint > button[aria-expanded="true"] {
+  background: light-dark(#e6ebf4, #223054);
+  color: var(--ink);
+}
+
+.hint-text {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  left: 50%;
+  z-index: 20;
+  width: max-content;
+  max-width: min(20rem, 80vw);
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--raised);
+  box-shadow: var(--shadow-high);
+  color: var(--ink);
+  font-size: var(--step--1);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-align: left;
+  white-space: normal;
+  transform: translateX(-50%);
+}
+
+/* ---- a headcount's result ---- */
+
+.count {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: center;
+}
+
+.count-number strong {
+  display: block;
+  color: var(--proved);
+  font-size: 2rem;
+  line-height: 1;
+}
+
+@media (max-width: 46rem) {
+  .count {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+  }
+
+  .count-number strong {
+    display: inline;
+  }
+}
+
+.qr {
+  display: block;
+  width: 100%;
+}
+
+/* ---- a value to copy ---- */
+
+.copyable {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.35rem 0.35rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--round);
+  background: var(--sunken);
+}
+
+.dialog .copyable {
+  margin: 0.9rem 0;
+}
+
+
+.copyable code {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8125rem;
+  user-select: all;
+}
+
+/* ---- more, folded away ---- */
+
+.more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--intaglio);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.more > summary .icon {
+  transition: transform 0.15s;
+}
+
+.more[open] > summary .icon {
+  transform: rotate(180deg);
+}
+
+.more > :not(summary) {
+  margin-top: 0.6rem;
+}
+
+/* ---- how much of something is used ---- */
+
+.meter {
+  display: block;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: light-dark(#e1e7f1, #26324f);
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--press);
+}
+
+.meter.full > span {
+  background: var(--waiting);
+}
+
+/* ---- a certificate: what a signature or a seal vouches for ---- */
+
+.plate {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: center;
+  padding: 1.5rem;
+  border: 1px solid light-dark(#a9b8e2, #3d5290);
+  border-radius: 4px;
+  outline: 1px solid light-dark(#d5dcf0, #26355f);
+  outline-offset: 3px;
+  background: var(--card);
+}
+
+.plate h2 {
+  font-size: var(--step-2);
+}
+
+.plate p {
+  margin-top: 0.4rem;
+}
+
+.plate .actions {
+  margin-top: 0.9rem;
+}
+
+@media (max-width: 30rem) {
+  .plate {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
+
+  .plate .seal {
+    width: 128px;
+    height: 128px;
+  }
+}
+
+/* ---- the seal ---- */
+
+.seal {
+  display: block;
+  flex: none;
+  color: var(--intaglio);
+}
+
+/* Stroke width comes from the svg (Seal sets it per size). Not non-scaling-stroke:
+   Chrome then measures dashes in screen pixels and the drawing stops short. */
+.seal path,
+.seal circle {
+  fill: none;
+  stroke: currentColor;
+}
+
+.seal-empty circle {
+  stroke: var(--edge);
+  stroke-dasharray: 3 4;
+}
+
+.seal .seal-band-1 {
+  opacity: 0.75;
+}
+
+.seal-draw path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: seal-draw 1.6s cubic-bezier(0.3, 0.6, 0.2, 1) forwards;
+}
+
+@keyframes seal-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ---- an integrity rating: a three-step gauge in the level's ink ---- */
+
+.rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.rating rect {
+  fill: var(--rule);
+}
+
+.rating rect.on {
+  fill: currentColor;
+}
+
+.rating.high {
+  color: var(--proved);
+}
+
+.rating.medium {
+  color: var(--waiting);
+}
+
+.rating.low {
+  color: var(--danger);
+}
+
+.assurance {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  min-width: 9rem;
+}
+
+/* ---- the audit log ---- */
+
+.audit .broken {
+  background: var(--danger-wash);
+}
+
+.audit .id {
+  white-space: nowrap;
+}
+
+/* On a narrow screen each entry is a block: its number, time and hash above what happened.
+   The hash an entry follows is on the next one down, as that entry's own. */
+@media (max-width: 46rem) {
+  .audit thead {
+    display: none;
+  }
+
+  .audit,
+  .audit tbody {
+    display: block;
+  }
+
+  .audit tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.2rem 0.75rem;
+    padding: 0.8rem 1rem;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .audit tr:last-child {
+    border-bottom: 0;
+  }
+
+  .audit.table :is(td, td:first-child, td:last-child) {
+    padding: 0;
+    border: 0;
+    color: var(--slate);
+    font-size: var(--step--1);
+  }
+
+  .audit.table .what {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    color: var(--ink);
+    font-size: var(--step-0);
+  }
+
+  .audit .follows {
+    display: none;
+  }
+}
+
+/* ---- map ---- */
+
+.map {
+  position: relative;
+  z-index: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--round-card);
+  background: light-dark(#e6eaf0, #1a2338);
+  overflow: hidden;
+}
+
+/* Leaflet puts .leaflet-container on the same element as .map. */
+.map.leaflet-container {
+  font-family: var(--font);
+}
+
+/* OpenStreetMap's colours compete with the zones; grey them like a printed plan, and turn
+   the plan over in the dark. */
+.map .leaflet-tile-pane {
+  filter: grayscale(0.85) contrast(0.62) brightness(1.24);
+}
+
+/* Two classes on the map, because Leaflet's own styles may load after these. */
+.map.leaflet-container .leaflet-bar {
+  border: 1px solid var(--rule);
+  border-radius: var(--round);
+  box-shadow: var(--shadow);
+}
+
+.map.leaflet-container .leaflet-bar a {
+  border-color: var(--rule);
+  background: var(--raised);
+  color: var(--ink);
+  font-family: var(--font);
+}
+
+.map.leaflet-container .leaflet-bar a:hover {
+  background: var(--sunken);
+}
+
+.map.leaflet-container .leaflet-control-attribution {
+  background: light-dark(rgb(255 255 255 / 0.85), rgb(18 26 45 / 0.85));
+  color: var(--slate);
+  font-size: 0.6875rem;
+}
+
+.map.leaflet-container .leaflet-control-attribution a {
+  color: inherit;
+}
+
+.map .leaflet-control-attribution svg {
+  display: none !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .map .leaflet-tile-pane {
+    filter: grayscale(1) invert(1) contrast(0.8) brightness(0.85);
+  }
+}
+
+:root[data-theme="dark"] .map .leaflet-tile-pane {
+  filter: grayscale(1) invert(1) contrast(0.8) brightness(0.85);
+}
+
+/* A registered zone's name on a map. */
+.leaflet-tooltip.zone-label {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--intaglio);
+  font-weight: 700;
+  text-shadow: 0 0 3px var(--card), 0 0 3px var(--card), 0 0 6px var(--card), 0 0 6px var(--card);
+}
+
+.leaflet-tooltip-top.zone-label {
+  margin-top: -1px;
+}
+
+.leaflet-tooltip.zone-label::before {
+  display: none;
+}
+
+/* ---- narrow screens ---- */
+
+@media (max-width: 62rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 46rem) {
+  .page {
+    padding: 1.25rem 1rem 3rem;
+  }
+
+  h1 {
+    font-size: 1.5rem;
+  }
+
+  .card-head {
+    padding: 0.9rem 1rem 0;
+  }
+
+  .card-body {
+    padding: 0.9rem 1rem 1.1rem;
+  }
+
+  .card-foot {
+    padding: 0.8rem 1rem;
+  }
+
+  .rows > li {
+    padding-inline: 1rem;
+  }
+
+  .table :is(th, td):first-child {
+    padding-left: 1rem;
+  }
+
+  .table :is(th, td):last-child {
+    padding-right: 1rem;
+  }
+
+  .stats {
+    gap: 0.75rem;
+  }
+
+  .toasts {
+    inset: auto 1rem calc(5rem + env(safe-area-inset-bottom, 0px)) 1rem; /* clear of the bar at the bottom */
+    justify-items: center;
+  }
+}

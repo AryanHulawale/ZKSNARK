@@ -1,0 +1,79 @@
+{
+ "experiment": "trade-off",
+ "phones": 100,
+ "people": "geolife",
+ "questions": 30,
+ "error": {
+  "queryguard 25": {
+   "median": 22.6,
+   "low": 11.5,
+   "high": 38.5
+  },
+  "queryguard 50": {
+   "median": 44.2,
+   "low": 22.1,
+   "high": 74.3
+  },
+  "queryguard 75": {
+   "median": 72.7,
+   "low": 27.5,
+   "high": 113.4
+  },
+  "queryguard 100": {
+   "median": 94.5,
+   "low": 46.6,
+   "high": 154.3
+  },
+  "queryguard off": {
+   "median": 7.7,
+   "low": 2.4,
+   "high": 20.5
+  },
+  "signed yes or no": {
+   "median": 0.1,
+   "low": 0.0,
+   "high": 0.2
+  },
+  "coordinates": {
+   "median": 0.0,
+   "low": 0.0,
+   "high": 0.0
+  },
+  "cell 250": {
+   "median": 110.5,
+   "low": 41.5,
+   "high": 140.1
+  },
+  "cell 500": {
+   "median": 208.6,
+   "low": 60.2,
+   "high": 282.7
+  },
+  "cell 1000": {
+   "median": 379.6,
+   "low": 164.9,
+   "high": 537.6
+  },
+  "cell 2000": {
+   "median": 802.7,
+   "low": 414.6,
+   "high": 1131.7
+  },
+  "noise 100": {
+   "median": 20.2,
+   "low": 7.1,
+   "high": 32.5
+  },
+  "noise 200": {
+   "median": 39.8,
+   "low": 13.6,
+   "high": 69.6
+  },
+  "noise 400": {
+   "median": 71.4,
+   "low": 31.4,
+   "high": 124.0
+  }
+ },
+ "persons": 100
+}

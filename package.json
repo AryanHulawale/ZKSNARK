@@ -1,0 +1,53 @@
+{
+  "name": "queryguard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Privacy-preserving spatial verification with zero-knowledge proofs and QueryGuard",
+  "type": "module",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "imports": {
+    "#core/*": "./packages/core/src/*",
+    "#results/*": "./sim/results/*"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "bench": "node scripts/bench.ts",
+    "pretest": "node scripts/build.ts --if-missing",
+    "test": "node --disable-warning=CIRCOMLIBJS_BN128 --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p apps/web",
+    "lab": "python sim/run.py && python sim/figures.py && python sim/report_figures.py",
+    "lab:test": "python -m pytest sim -q",
+    "api": "node --disable-warning=ExperimentalWarning apps/api/src/main.ts",
+    "admin": "node --disable-warning=ExperimentalWarning scripts/admin.ts",
+    "verifier": "node --disable-warning=ExperimentalWarning scripts/verifier.ts",
+    "check": "node --disable-warning=ExperimentalWarning scripts/check.ts",
+    "dev": "node node_modules/vite/bin/vite.js --config apps/web/vite.config.ts",
+    "dev:web": "npm run dev",
+    "build:web": "node node_modules/vite/bin/vite.js build --config apps/web/vite.config.ts",
+    "start": "npm run build:web && npm run api"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "circom2": "^0.2.23",
+    "circomlib": "^2.0.5",
+    "circomlibjs": "^0.2.0",
+    "snarkjs": "^0.8.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "@fontsource-variable/overpass": "^5.3.1",
+    "@fontsource-variable/overpass-mono": "^5.3.1",
+    "fastify": "^5.12.10",
+    "leaflet": "^1.9.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

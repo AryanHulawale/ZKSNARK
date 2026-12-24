@@ -1,0 +1,94 @@
+.connect {
+  display: grid;
+  grid-template-columns: minmax(0, 23rem) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.connect-code {
+  display: grid;
+  gap: 1rem;
+}
+
+
+.connect-steps {
+  display: grid;
+  gap: 1.1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.connect-steps > li {
+  position: relative;
+  max-width: 36rem;
+  padding: 0.15rem 0 0 2.75rem;
+  counter-increment: step;
+}
+
+.connect-steps > li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 50%;
+  background: var(--intaglio-wash);
+  color: var(--intaglio);
+  font-size: var(--step--1);
+  font-weight: 700;
+}
+
+.connect-warning {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.6rem 0 0;
+  padding: 0.7rem 0.9rem;
+  border-radius: var(--round);
+  background: var(--sunken);
+}
+
+.connect-warning > div {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+}
+
+.connect-warning dt {
+  color: var(--slate);
+}
+
+.connect-warning dd {
+  margin: 0;
+}
+
+.connect ~ .card .more {
+  max-width: 44rem;
+}
+
+.connect ~ .card .more ul {
+  padding-left: 1.2rem;
+  list-style: disc; /* inside another list it would be hollow circles */
+}
+
+.connect ~ .card .more li + li {
+  margin-top: 0.5rem;
+}
+
+.connect-fingerprint {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 62rem) {
+  .connect {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .connect-code {
+    max-width: 23rem;
+    margin-inline: auto;
+  }
+}

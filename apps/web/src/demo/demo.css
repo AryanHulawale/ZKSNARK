@@ -1,0 +1,322 @@
+/* ---- before it starts ---- */
+
+.demo-curtain {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.demo-curtain > div {
+  align-self: center;
+  padding: 3rem 2.75rem;
+}
+
+.demo-curtain h1 {
+  margin-bottom: 0.75rem;
+  font-size: var(--step-3);
+}
+
+.demo-curtain .lead {
+  font-size: var(--step-1);
+}
+
+.demo-curtain p + p {
+  margin-top: 0.9rem;
+}
+
+.demo-curtain .error {
+  margin-top: 0.9rem;
+}
+
+.demo-curtain .actions {
+  margin: 1.5rem 0 1.25rem;
+}
+
+/* The campus as a surveyor would draw it. */
+.demo-plan {
+  width: 100%;
+  height: 100%;
+  padding: 1.5rem;
+  border-left: 1px solid var(--rule);
+  background: var(--sunken);
+}
+
+.plan-campus {
+  fill: var(--card);
+  stroke: var(--edge);
+  stroke-width: 1.5;
+}
+
+.plan-room {
+  fill: var(--intaglio-wash);
+  stroke: var(--intaglio);
+  stroke-width: 2.5;
+}
+
+.plan-disc {
+  fill: var(--press);
+}
+
+.demo-plan text {
+  fill: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* ---- while it is on ---- */
+
+.page.demo {
+  max-width: 86rem;
+}
+
+.demo > .note {
+  margin-bottom: 1.25rem;
+}
+
+.demo-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.25rem;
+}
+
+.demo-people {
+  position: sticky;
+  top: 1.25rem;
+  align-self: start;
+}
+
+.demo-people .map {
+  height: 24rem;
+  border-width: 0 0 1px;
+  border-radius: 11px 11px 0 0;
+}
+
+/* A person on the map and in the list: their letter, in the colour of their last answer. */
+.disc {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--press);
+  border-radius: 50%;
+  background: var(--press);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 750;
+  line-height: 1;
+}
+
+.disc.good {
+  border-color: var(--proved);
+  background: var(--proved);
+  color: var(--card);
+}
+
+.disc.wait {
+  border-color: var(--waiting);
+  background: var(--waiting);
+  color: var(--card);
+}
+
+.disc.bad {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--card);
+}
+
+.disc.plain,
+.disc.info {
+  border-color: var(--slate);
+  background: var(--card);
+  color: var(--slate);
+}
+
+.disc.chosen {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.people {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.1rem 0.5rem;
+  margin: 0;
+  padding: 0.6rem;
+  list-style: none;
+}
+
+.person {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  font-size: var(--step--1);
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.person > span:last-child {
+  padding-top: 0.15rem;
+}
+
+.person:hover {
+  background: var(--sunken);
+}
+
+.person[aria-pressed="true"] {
+  background: var(--intaglio-wash);
+}
+
+.demo-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  align-content: start;
+}
+
+.step .card-body {
+  padding-top: 0.4rem;
+}
+
+.step .card-body > * + * {
+  margin-top: 0.8rem;
+}
+
+.step .actions {
+  margin-top: 1rem;
+}
+
+.counts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step .count {
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+}
+
+.marks {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  list-style: none;
+}
+
+.marks li {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.45rem 0.9rem;
+}
+
+.marks li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.sent {
+  max-height: 26rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  list-style: none;
+}
+
+.sent li {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.5rem 0.9rem;
+}
+
+.sent li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.sent details {
+  min-width: 0;
+}
+
+.sent summary {
+  cursor: pointer;
+}
+
+.sent pre {
+  max-height: 18rem;
+  margin: 0.5rem 0 0.3rem;
+  padding: 0.75rem;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sunken);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.demo-back {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 1.25rem 2rem 0;
+  color: var(--slate);
+}
+
+.demo-back + .page {
+  padding-top: 1rem;
+}
+
+@media (max-width: 68rem) {
+  .demo-grid,
+  .demo-curtain {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .demo-people {
+    position: static;
+  }
+
+  .demo-plan {
+    height: auto;
+    max-height: 24rem;
+    border-width: 1px 0 0;
+  }
+}
+
+@media (max-width: 46rem) {
+  .demo-curtain > div {
+    padding: 1.75rem 1.25rem;
+  }
+
+  .people {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .demo-people .map {
+    height: 18rem;
+  }
+
+  .step .count {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .demo-back {
+    padding-inline: 1rem;
+  }
+}

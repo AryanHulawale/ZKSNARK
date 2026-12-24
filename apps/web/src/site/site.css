@@ -1,0 +1,85 @@
+/* ---- before it is linked ---- */
+
+.gate .site-key {
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--round);
+  background: var(--sunken);
+  color: var(--ink);
+  text-align: center;
+}
+
+.gate .site-wait {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 1rem;
+  font-size: var(--step--1);
+}
+
+/* ---- the sign ---- */
+
+/* To be read from across a room: the place, the code, what to do. */
+.sign {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 1.1rem;
+  padding: 2rem 1.5rem;
+  text-align: center;
+}
+
+.sign h2 {
+  font-size: clamp(1.7rem, 4vw, 2.6rem);
+  letter-spacing: -0.02em;
+}
+
+/* As large as leaves the rest in view. */
+.sign .qr,
+.sign-left {
+  width: min(100%, clamp(13rem, 100svh - 27rem, 24rem));
+}
+
+.sign-what {
+  max-width: 34rem;
+  font-size: var(--step-1);
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.sign-left {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+  color: var(--slate);
+}
+
+.sign-left .meter > span {
+  transition: width 0.25s linear;
+}
+
+.sign:fullscreen {
+  gap: 2.5vh;
+  border: 0;
+  border-radius: 0;
+}
+
+.sign:fullscreen h2 {
+  font-size: clamp(2.2rem, 6.5vh, 5rem);
+}
+
+.sign:fullscreen .qr,
+.sign:fullscreen .sign-left {
+  width: min(88vw, 58vh);
+}
+
+.sign:fullscreen .sign-what {
+  max-width: none;
+  font-size: clamp(1.1rem, 3vh, 2.2rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sign-left .meter > span {
+    transition: none;
+  }
+}

@@ -1,0 +1,571 @@
+/* The attack lab: what was found, in words, with the evidence on a panel beneath. */
+
+.lab {
+  /* the rules in force, the same colour in every chart. Checked for contrast, and with every
+     kind of colour vision, on both themes' panels */
+  --guard: light-dark(#2f5bc4, #6b8ff0);
+  --loose: light-dark(#ec6a2b, #e8703a);
+  --half: light-dark(#00a383, #12a98b);
+  --grid-centres: light-dark(#b0388f, #c2459f);
+  --other: light-dark(#78849a, #8d99b3);
+
+  /* what came of something, from the best to the worst */
+  --guard-less: light-dark(#8fb0ee, #3d5cb0);
+  --stopped: light-dark(#8c97ab, #7f8ba5);
+  --stopped-too: light-dark(#576279, #55617d);
+  --nothing: light-dark(#d9dfe9, #2b3856);
+
+  --chart-grid: light-dark(#e6eaf2, #212c47);
+  --chart-floor: light-dark(#aab4c6, #4a5878);
+  --veil: light-dark(rgb(92 104 124 / 0.45), rgb(4 8 20 / 0.62));
+}
+
+/* ---- one attack on two maps ---- */
+
+.watch-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25rem;
+}
+
+.watch-side {
+  min-width: 0;
+  margin: 0;
+}
+
+.watch-side figcaption {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+  font-weight: 650;
+}
+
+.watch-map {
+  height: clamp(17rem, 42vh, 25rem);
+}
+
+.watch-state {
+  min-height: 4.4rem;
+  padding-top: 0.75rem;
+}
+
+.watch-state > :last-child {
+  color: var(--slate);
+}
+
+.watch-state > :last-child strong {
+  color: var(--ink);
+}
+
+.watch-left strong {
+  margin-right: 0.15rem;
+  font-size: var(--step-2);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.watch-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.watch-controls .button:first-child {
+  min-width: 10.25rem;
+}
+
+.watch-slider {
+  display: flex;
+  flex: 1 1 14rem;
+  align-items: center;
+  gap: 0.9rem;
+  margin-left: 0.5rem;
+}
+
+.watch-slider input {
+  flex: 1;
+  min-width: 6rem;
+}
+
+.watch-slider .numbers {
+  min-width: 4rem;
+  color: var(--slate);
+  text-align: right;
+}
+
+/* ---- what we asked, and what we found ---- */
+
+.found > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.35rem 1.25rem;
+  padding-block: 0.95rem;
+}
+
+.found > li:hover {
+  background: var(--sunken);
+}
+
+.found h3 {
+  font-size: var(--step-0);
+}
+
+.found h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.found h3 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.found li:has(a:focus-visible) {
+  outline: 2px solid var(--intaglio);
+  outline-offset: -2px;
+}
+
+.found h3 a:focus-visible {
+  outline: none;
+}
+
+.found p {
+  max-width: 44rem;
+  margin-top: 0.15rem;
+  color: var(--slate);
+}
+
+.found .onward {
+  color: var(--faint);
+  transform: rotate(-90deg);
+}
+
+.unshown {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 46rem;
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.unshown li::marker {
+  color: var(--faint);
+}
+
+.unshown + p {
+  margin-top: 1rem;
+}
+
+/* ---- something found, and its evidence ---- */
+
+.finding + .finding {
+  margin-top: 3rem;
+}
+
+.finding h2 {
+  max-width: 44rem;
+  font-size: var(--step-2);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.finding > p,
+.finding > .note {
+  max-width: 46rem;
+  margin-top: 0.7rem;
+}
+
+.finding > .note {
+  margin-top: 1rem;
+}
+
+.finding > .claim {
+  margin-top: 0.6rem;
+  color: var(--slate);
+  font-size: var(--step--1);
+}
+
+.claim .badge {
+  margin-right: 0.5rem;
+}
+
+.exhibit {
+  margin: 1.1rem 0 0;
+  padding: 1.1rem 1.25rem 1rem;
+}
+
+.exhibit > h3 {
+  margin-bottom: 0.7rem;
+  font-size: var(--step-0);
+}
+
+.exhibit figcaption {
+  max-width: 54rem;
+  margin-top: 0.9rem;
+  color: var(--slate);
+  font-size: var(--step--1);
+}
+
+.trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+.trio h4 {
+  margin-bottom: 0.3rem;
+  color: var(--slate);
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+.numbers-table {
+  margin-top: 0.8rem;
+  font-size: var(--step--1);
+}
+
+.numbers-table th {
+  vertical-align: bottom;
+  white-space: normal;
+}
+
+.numbers-table .quiet {
+  display: inline-block; /* a range moves to the next line whole */
+  white-space: nowrap;
+}
+
+/* Tables on a panel of their own start at its text, not at its edge. */
+.exhibit .table-scroll {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+.exhibit .table :is(th, td):first-child {
+  padding-left: 0.9rem;
+}
+
+.exhibit .table :is(th, td):last-child {
+  padding-right: 0.9rem;
+}
+
+/* ---- what the charts are made of ---- */
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0 0 0.8rem;
+  padding: 0;
+  color: var(--slate);
+  font-size: var(--step--1);
+  list-style: none;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.key {
+  display: inline-block;
+  flex: none;
+  width: 1.1rem;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.key.block {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 3px;
+}
+
+.chart {
+  position: relative;
+}
+
+.chart svg {
+  display: block;
+  overflow: visible;
+  touch-action: pan-y; /* a finger moving sideways moves the readout */
+}
+
+.chart svg:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.chart text {
+  fill: var(--slate);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart .end,
+.chart .strip-name {
+  fill: var(--ink);
+  font-size: 13px;
+}
+
+.chart .end {
+  stroke: var(--card); /* a name is easier to read if the grid doesn't run through it */
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.chart .strip-name {
+  font-weight: 650;
+  stroke: var(--card);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.chart .grid {
+  stroke: var(--chart-grid);
+}
+
+.chart .floor {
+  stroke: var(--chart-floor);
+}
+
+.chart .mark {
+  stroke: var(--slate);
+  stroke-width: 1.25;
+  stroke-dasharray: 5 4;
+}
+
+.chart .reading {
+  stroke: var(--slate);
+}
+
+.chart .line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chart .shade {
+  fill-opacity: 0.16;
+}
+
+.chart .dot {
+  stroke: var(--card);
+  stroke-width: 2;
+}
+
+.chart .chosen-dot {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  width: max-content;
+  max-width: 17rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: var(--shadow-high);
+  font-size: var(--step--1);
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.tip p {
+  color: var(--slate);
+}
+
+.tip ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tip li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+
+.tip li strong {
+  flex: none;
+  min-width: 3.1rem; /* so the names line up */
+}
+
+.tip .key {
+  transform: translateY(-0.3em);
+}
+
+/* ---- tables with a bar in them, and the one that compares ---- */
+
+.shares .wide-cell {
+  width: 42%;
+}
+
+@media (max-width: 70rem) {
+  .shares .wide-cell {
+    width: 28%; /* the names need the room more */
+  }
+}
+
+.shares td {
+  vertical-align: middle;
+}
+
+.parts {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  min-width: 9rem;
+  height: 0.75rem;
+}
+
+.parts > span {
+  flex-basis: 0;
+}
+
+.parts > span:first-child {
+  border-radius: 3px 0 0 3px;
+}
+
+.parts > span:last-child {
+  border-radius: 0 3px 3px 0;
+}
+
+.parts > span:only-child {
+  border-radius: 3px;
+}
+
+.compared thead th {
+  vertical-align: bottom;
+  white-space: normal;
+}
+
+.compared tbody th {
+  background: none;
+  color: var(--ink);
+  font-size: inherit;
+  vertical-align: top;
+}
+
+.compared tbody + tbody {
+  border-top: 1px solid var(--rule);
+}
+
+.compared tbody:not(:last-child) tr:last-child > td {
+  border-bottom: 0;
+}
+
+.compared tbody th {
+  border-bottom: 0;
+}
+
+.compared td + td {
+  white-space: nowrap;
+}
+
+.exhibit .compared td:first-child {
+  padding-left: 0.75rem; /* it stands in the second column: the claim beside it spans the rows */
+}
+
+@media (max-width: 62rem) {
+  .trio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 46rem) {
+  .watch-sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .watch-map {
+    height: 14rem;
+  }
+
+  .watch-slider {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  .found > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .found > li > div {
+    grid-column: 1 / -1;
+  }
+
+  .found .badge {
+    justify-self: start;
+  }
+
+  .exhibit {
+    padding-inline: 1rem;
+  }
+
+  .compared {
+    font-size: var(--step--1);
+  }
+
+  .compared td + td {
+    white-space: normal;
+  }
+
+  /* Too narrow for a bar and its numbers side by side: a name, its bar, then its numbers. */
+  .shares,
+  .shares tbody {
+    display: block;
+  }
+
+  .shares thead {
+    display: none;
+  }
+
+  .shares tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 1.1rem;
+    padding: 0.75rem;
+  }
+
+  .shares tr + tr {
+    border-top: 1px solid var(--rule);
+  }
+
+  .exhibit .table.shares td {
+    padding: 0;
+    border: 0;
+  }
+
+  .shares td:nth-child(-n + 2) {
+    flex: 1 0 100%;
+  }
+
+  .shares td[data-is] {
+    font-size: var(--step--1);
+    font-weight: 600;
+  }
+
+  .shares td[data-is]::after {
+    content: " " attr(data-is);
+    color: var(--slate);
+    font-weight: 400;
+  }
+
+  .shares td[data-none] {
+    display: none;
+  }
+}

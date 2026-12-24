@@ -1,0 +1,78 @@
+{
+ "experiment": "trade-off",
+ "phones": 100,
+ "people": "simulated",
+ "questions": 30,
+ "error": {
+  "queryguard 25": {
+   "median": 23.4,
+   "low": 12.7,
+   "high": 38.1
+  },
+  "queryguard 50": {
+   "median": 42.7,
+   "low": 21.0,
+   "high": 69.3
+  },
+  "queryguard 75": {
+   "median": 68.0,
+   "low": 29.0,
+   "high": 105.9
+  },
+  "queryguard 100": {
+   "median": 90.7,
+   "low": 41.0,
+   "high": 150.4
+  },
+  "queryguard off": {
+   "median": 10.8,
+   "low": 4.3,
+   "high": 21.5
+  },
+  "signed yes or no": {
+   "median": 0.1,
+   "low": 0.1,
+   "high": 0.3
+  },
+  "coordinates": {
+   "median": 0.0,
+   "low": 0.0,
+   "high": 0.0
+  },
+  "cell 250": {
+   "median": 98.3,
+   "low": 30.4,
+   "high": 140.4
+  },
+  "cell 500": {
+   "median": 194.2,
+   "low": 107.0,
+   "high": 278.5
+  },
+  "cell 1000": {
+   "median": 373.3,
+   "low": 139.6,
+   "high": 542.9
+  },
+  "cell 2000": {
+   "median": 836.0,
+   "low": 372.5,
+   "high": 1147.5
+  },
+  "noise 100": {
+   "median": 20.2,
+   "low": 7.1,
+   "high": 32.5
+  },
+  "noise 200": {
+   "median": 39.8,
+   "low": 13.6,
+   "high": 69.6
+  },
+  "noise 400": {
+   "median": 71.4,
+   "low": 31.4,
+   "high": 124.0
+  }
+ }
+}

@@ -1,0 +1,616 @@
+{
+ "experiment": "usefulness",
+ "phones": 30,
+ "people": "simulated",
+ "working_days": 10,
+ "cases": [
+  {
+   "case": "attendance",
+   "limit": 25,
+   "questions": 1200,
+   "share": {
+    "as asked": 1.0,
+    "wider": 0.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "case": "attendance",
+   "limit": 50,
+   "questions": 1200,
+   "share": {
+    "as asked": 1.0,
+    "wider": 0.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "case": "attendance",
+   "limit": 75,
+   "questions": 1200,
+   "share": {
+    "as asked": 1.0,
+    "wider": 0.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "case": "attendance",
+   "limit": 100,
+   "questions": 1200,
+   "share": {
+    "as asked": 1.0,
+    "wider": 0.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "case": "attendance",
+   "limit": null,
+   "questions": 1200,
+   "share": {
+    "as asked": 1.0,
+    "wider": 0.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "case": "home visits",
+   "limit": 25,
+   "questions": 1500,
+   "share": {
+    "as asked": 1.0,
+    "wider": 0.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "case": "home visits",
+   "limit": 50,
+   "questions": 1500,
+   "share": {
+    "as asked": 0.9953,
+    "wider": 0.0047,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    1.0,
+    1.0,
+    0.993,
+    0.993,
+    0.993,
+    0.993,
+    0.993,
+    0.993,
+    0.993,
+    1.0
+   ]
+  },
+  {
+   "case": "home visits",
+   "limit": 75,
+   "questions": 1500,
+   "share": {
+    "as asked": 0.99,
+    "wider": 0.01,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    1.0,
+    0.993,
+    0.987,
+    0.987,
+    0.993,
+    0.973,
+    0.993,
+    0.993,
+    0.987,
+    0.993
+   ]
+  },
+  {
+   "case": "home visits",
+   "limit": 100,
+   "questions": 1500,
+   "share": {
+    "as asked": 0.99,
+    "wider": 0.01,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    1.0,
+    0.993,
+    0.987,
+    0.987,
+    0.993,
+    0.973,
+    0.993,
+    0.993,
+    0.987,
+    0.993
+   ]
+  },
+  {
+   "case": "home visits",
+   "limit": null,
+   "questions": 1500,
+   "share": {
+    "as asked": 1.0,
+    "wider": 0.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "case": "deliveries",
+   "limit": 25,
+   "questions": 4200,
+   "share": {
+    "as asked": 0.7138,
+    "wider": 0.0005,
+    "daily limit": 0.2857,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    0.714,
+    0.714,
+    0.714,
+    0.714,
+    0.714,
+    0.714,
+    0.714,
+    0.714,
+    0.712,
+    0.712
+   ]
+  },
+  {
+   "case": "deliveries",
+   "limit": 50,
+   "questions": 4200,
+   "share": {
+    "as asked": 0.6917,
+    "wider": 0.0224,
+    "daily limit": 0.2857,
+    "overlap limit": 0.0002,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    0.712,
+    0.71,
+    0.695,
+    0.702,
+    0.69,
+    0.69,
+    0.69,
+    0.693,
+    0.662,
+    0.671
+   ]
+  },
+  {
+   "case": "deliveries",
+   "limit": 75,
+   "questions": 4200,
+   "share": {
+    "as asked": 0.6707,
+    "wider": 0.0393,
+    "daily limit": 0.2857,
+    "overlap limit": 0.0043,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    0.71,
+    0.71,
+    0.681,
+    0.702,
+    0.669,
+    0.667,
+    0.648,
+    0.664,
+    0.621,
+    0.636
+   ]
+  },
+  {
+   "case": "deliveries",
+   "limit": 100,
+   "questions": 4200,
+   "share": {
+    "as asked": 0.6636,
+    "wider": 0.0452,
+    "daily limit": 0.2857,
+    "overlap limit": 0.0055,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    0.71,
+    0.71,
+    0.679,
+    0.7,
+    0.662,
+    0.655,
+    0.64,
+    0.645,
+    0.614,
+    0.621
+   ]
+  },
+  {
+   "case": "deliveries",
+   "limit": null,
+   "questions": 4200,
+   "share": {
+    "as asked": 0.7143,
+    "wider": 0.0,
+    "daily limit": 0.2857,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    0.714,
+    0.714,
+    0.714,
+    0.714,
+    0.714,
+    0.714,
+    0.714,
+    0.714,
+    0.714,
+    0.714
+   ]
+  },
+  {
+   "case": "own circle",
+   "limit": 25,
+   "questions": 1500,
+   "share": {
+    "as asked": 0.0,
+    "wider": 1.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "case": "own circle",
+   "limit": 50,
+   "questions": 1500,
+   "share": {
+    "as asked": 0.0,
+    "wider": 1.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "case": "own circle",
+   "limit": 75,
+   "questions": 1500,
+   "share": {
+    "as asked": 0.0,
+    "wider": 1.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "case": "own circle",
+   "limit": 100,
+   "questions": 1500,
+   "share": {
+    "as asked": 0.0,
+    "wider": 1.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "case": "own circle",
+   "limit": null,
+   "questions": 1500,
+   "share": {
+    "as asked": 0.0,
+    "wider": 1.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "as_asked_by_day": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  }
+ ],
+ "confirmed": {
+  "coordinates": {
+   "attendance": 1.0,
+   "home visits": 1.0,
+   "deliveries": 1.0,
+   "own circle": 1.0
+  },
+  "signed yes or no": {
+   "attendance": 1.0,
+   "home visits": 1.0,
+   "deliveries": 1.0,
+   "own circle": 1.0
+  },
+  "cell 250": {
+   "attendance": 0.2533,
+   "home visits": 0.0,
+   "deliveries": 0.0,
+   "own circle": 0.0
+  },
+  "cell 500": {
+   "attendance": 0.0,
+   "home visits": 0.0,
+   "deliveries": 0.0,
+   "own circle": 0.0
+  },
+  "cell 1000": {
+   "attendance": 0.0,
+   "home visits": 0.0,
+   "deliveries": 0.0,
+   "own circle": 0.0
+  },
+  "cell 2000": {
+   "attendance": 0.0,
+   "home visits": 0.0,
+   "deliveries": 0.0,
+   "own circle": 0.0
+  },
+  "noise 100": {
+   "attendance": 0.265,
+   "home visits": 0.0,
+   "deliveries": 0.0,
+   "own circle": 0.0
+  },
+  "noise 200": {
+   "attendance": 0.0,
+   "home visits": 0.0,
+   "deliveries": 0.0,
+   "own circle": 0.0
+  },
+  "noise 400": {
+   "attendance": 0.0,
+   "home visits": 0.0,
+   "deliveries": 0.0,
+   "own circle": 0.0
+  }
+ },
+ "together": [
+  {
+   "zones": "one",
+   "limit": 50,
+   "organisations": 3,
+   "questions": 3600,
+   "share": {
+    "as asked": 1.0,
+    "wider": 0.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "shut_out": 0.0
+  },
+  {
+   "zones": "own",
+   "limit": null,
+   "organisations": 3,
+   "questions": 3600,
+   "share": {
+    "as asked": 1.0,
+    "wider": 0.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.0
+   },
+   "shut_out": 0.0
+  },
+  {
+   "zones": "own",
+   "limit": 100,
+   "organisations": 3,
+   "questions": 3600,
+   "share": {
+    "as asked": 0.7233,
+    "wider": 0.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.2767
+   },
+   "shut_out": 0.2333
+  },
+  {
+   "zones": "own",
+   "limit": 50,
+   "organisations": 3,
+   "questions": 3600,
+   "share": {
+    "as asked": 0.7472,
+    "wider": 0.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.2528
+   },
+   "shut_out": 0.1444
+  },
+  {
+   "zones": "own",
+   "limit": 25,
+   "organisations": 3,
+   "questions": 3600,
+   "share": {
+    "as asked": 0.8131,
+    "wider": 0.0,
+    "daily limit": 0.0,
+    "overlap limit": 0.0,
+    "no proof": 0.1869
+   },
+   "shut_out": 0.1111
+  }
+ ]
+}

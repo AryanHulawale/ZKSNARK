@@ -1,0 +1,12 @@
+node_modules/
+circuits/build/
+# raw location traces never go in the repo
+data/raw/
+*.log
+data/*.db
+data/*.db-*
+# the HTTPS certificate this server makes for itself, with its private key
+data/certificate.json
+apps/web/dist/
+__pycache__/
+.pytest_cache/

@@ -1,0 +1,219 @@
+{
+ "experiment": "spoofing",
+ "phones": 100,
+ "people": "simulated",
+ "scenarios": [
+  {
+   "scenario": "good GPS",
+   "honest": true,
+   "share": {
+    "accepted": 1.0,
+    "after a fresh fix": 0.0,
+    "denied": 0.0,
+    "no proof": 0.0
+   },
+   "findings": [],
+   "nearby": []
+  },
+  {
+   "scenario": "between tall buildings",
+   "honest": true,
+   "share": {
+    "accepted": 1.0,
+    "after a fresh fix": 0.0,
+    "denied": 0.0,
+    "no proof": 0.0
+   },
+   "findings": [
+    "coarse"
+   ],
+   "nearby": []
+  },
+  {
+   "scenario": "deep indoors",
+   "honest": true,
+   "share": {
+    "accepted": 0.26,
+    "after a fresh fix": 0.12,
+    "denied": 0.62,
+    "no proof": 0.0
+   },
+   "findings": [
+    "coarse"
+   ],
+   "nearby": []
+  },
+  {
+   "scenario": "deep indoors, then outside to be checked",
+   "honest": true,
+   "share": {
+    "accepted": 0.24,
+    "after a fresh fix": 0.76,
+    "denied": 0.0,
+    "no proof": 0.0
+   },
+   "findings": [
+    "coarse"
+   ],
+   "nearby": []
+  },
+  {
+   "scenario": "patchy recording",
+   "honest": true,
+   "share": {
+    "accepted": 1.0,
+    "after a fresh fix": 0.0,
+    "denied": 0.0,
+    "no proof": 0.0
+   },
+   "findings": [],
+   "nearby": []
+  },
+  {
+   "scenario": "just off a 160 km/h train",
+   "honest": true,
+   "share": {
+    "accepted": 1.0,
+    "after a fresh fix": 0.0,
+    "denied": 0.0,
+    "no proof": 0.0
+   },
+   "findings": [],
+   "nearby": []
+  },
+  {
+   "scenario": "landed half an hour ago",
+   "honest": true,
+   "share": {
+    "accepted": 0.0,
+    "after a fresh fix": 0.0,
+    "denied": 1.0,
+    "no proof": 0.0
+   },
+   "findings": [],
+   "nearby": [
+    "jump"
+   ]
+  },
+  {
+   "scenario": "jumps to the site",
+   "honest": false,
+   "share": {
+    "accepted": 0.0,
+    "after a fresh fix": 0.0,
+    "denied": 1.0,
+    "no proof": 0.0
+   },
+   "findings": [],
+   "nearby": [
+    "jump"
+   ]
+  },
+  {
+   "scenario": "perfect fixes",
+   "honest": false,
+   "share": {
+    "accepted": 0.0,
+    "after a fresh fix": 0.0,
+    "denied": 1.0,
+    "no proof": 0.0
+   },
+   "findings": [
+    "too-precise"
+   ],
+   "nearby": [
+    "too-precise"
+   ]
+  },
+  {
+   "scenario": "fake drive, 360 km/h",
+   "honest": false,
+   "share": {
+    "accepted": 0.0,
+    "after a fresh fix": 0.0,
+    "denied": 1.0,
+    "no proof": 0.0
+   },
+   "findings": [],
+   "nearby": [
+    "jump"
+   ]
+  },
+  {
+   "scenario": "fake drive, 43 km/h, phone on a desk",
+   "honest": false,
+   "share": {
+    "accepted": 0.0,
+    "after a fresh fix": 0.0,
+    "denied": 1.0,
+    "no proof": 0.0
+   },
+   "findings": [],
+   "nearby": [
+    "glide"
+   ]
+  },
+  {
+   "scenario": "fake walk, 5 km/h, phone on a desk",
+   "honest": false,
+   "share": {
+    "accepted": 0.0,
+    "after a fresh fix": 0.0,
+    "denied": 1.0,
+    "no proof": 0.0
+   },
+   "findings": [],
+   "nearby": [
+    "glide"
+   ]
+  },
+  {
+   "scenario": "fake walk, phone on a desk, then waits two hours",
+   "honest": false,
+   "share": {
+    "accepted": 1.0,
+    "after a fresh fix": 0.0,
+    "denied": 0.0,
+    "no proof": 0.0
+   },
+   "findings": [],
+   "nearby": []
+  },
+  {
+   "scenario": "fake drive, 216 km/h",
+   "honest": false,
+   "share": {
+    "accepted": 1.0,
+    "after a fresh fix": 0.0,
+    "denied": 0.0,
+    "no proof": 0.0
+   },
+   "findings": [],
+   "nearby": []
+  },
+  {
+   "scenario": "fake drive, 43 km/h",
+   "honest": false,
+   "share": {
+    "accepted": 1.0,
+    "after a fresh fix": 0.0,
+    "denied": 0.0,
+    "no proof": 0.0
+   },
+   "findings": [],
+   "nearby": []
+  },
+  {
+   "scenario": "stops, restarts at the site",
+   "honest": false,
+   "share": {
+    "accepted": 1.0,
+    "after a fresh fix": 0.0,
+    "denied": 0.0,
+    "no proof": 0.0
+   },
+   "findings": [],
+   "nearby": []
+  }
+ ]
+}

@@ -1,0 +1,218 @@
+/* The look of QueryGuard: the ink and paper of security printing, the lettering of road
+   signs. Every colour a screen may use is here, for a light and a dark room;
+   test/look.test.ts checks that text can be read on what it stands on. */
+
+@import "./fonts.css";
+
+:root {
+  /* paper: what things stand on */
+  --paper: light-dark(#f3f5f9, #0b1120);
+  --card: light-dark(#ffffff, #121a2d);
+  --sunken: light-dark(#f7f9fc, #0f1627);
+  --raised: light-dark(#ffffff, #18223a);
+
+  /* ink: what is written */
+  --ink: light-dark(#141d33, #e8ecf6);
+  --slate: light-dark(#4c5975, #a6b1ca);
+  --faint: light-dark(#63708c, #8a96b2);
+
+  /* lines: between things, and around fields */
+  --rule: light-dark(#dde3ed, #25304b);
+  --edge: light-dark(#8995ad, #5b6a8c);
+
+  /* intaglio: the ink of the seals, for links, choices and the main button */
+  --intaglio: light-dark(#2546a8, #93acff);
+  --intaglio-wash: light-dark(#e9eefb, #1b2951);
+  --press: light-dark(#2546a8, #3f63d6);
+  --press-hover: light-dark(#1b3685, #4a6cdc);
+
+  /* what came of something. Danger is for real failures, never for "no proof" */
+  --proved: light-dark(#0a7156, #5ad1ab);
+  --proved-wash: light-dark(#e2f4ed, #10352f);
+  --waiting: light-dark(#875200, #ecb95c);
+  --waiting-wash: light-dark(#fcf1d9, #38290f);
+  --danger: light-dark(#ad2230, #ff9d9a);
+  --danger-wash: light-dark(#fdebeb, #421a22);
+  --danger-press: #b3232f;
+
+  /* the attacker, in the lab */
+  --attacker: light-dark(#c2410c, #ff9b6a);
+  --attacker-wash: light-dark(#fdece2, #43210f);
+
+  --shadow: 0 1px 2px light-dark(rgb(20 29 51 / 0.06), rgb(0 0 0 / 0.4));
+  --shadow-high: 0 18px 48px -12px light-dark(rgb(16 27 59 / 0.28), rgb(0 0 0 / 0.75)), 0 2px 8px light-dark(rgb(16 27 59 / 0.08), rgb(0 0 0 / 0.5));
+
+  --font: "Overpass QG", "Segoe UI", system-ui, sans-serif;
+  --mono: "Overpass Mono QG", ui-monospace, "Cascadia Mono", monospace;
+
+  --step--2: 0.75rem; /* 12 */
+  --step--1: 0.8125rem; /* 13 */
+  --step-0: 0.9375rem; /* 15 */
+  --step-1: 1.0625rem; /* 17 */
+  --step-2: 1.375rem; /* 22 */
+  --step-3: 1.75rem; /* 28 */
+  --step-4: 2.5rem; /* 40 */
+
+  --round: 7px; /* buttons and fields */
+  --round-card: 12px;
+
+  color-scheme: light dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 100%;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+  scroll-padding-top: 5rem;
+}
+
+body {
+  margin: 0;
+  font-size: var(--step-0);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.008em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: var(--step-3);
+  letter-spacing: -0.018em;
+}
+
+h2 {
+  font-size: var(--step-1);
+}
+
+h3,
+h4 {
+  font-size: var(--step-0);
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+ul,
+ol {
+  margin: 0;
+}
+
+a {
+  color: var(--intaglio);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--intaglio);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: light-dark(#c9d6fb, #34509e);
+}
+
+.id,
+code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.numbers {
+  font-variant-numeric: tabular-nums;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.quiet {
+  color: var(--slate);
+}
+
+.small {
+  font-size: var(--step--1);
+}
+
+.error {
+  color: var(--danger);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.icon {
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A key's fingerprint, spaced for reading out loud. */
+.fingerprint {
+  font-family: var(--mono);
+  font-size: 0.94em;
+  word-spacing: 0.1em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  .seal-draw path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}

@@ -1,0 +1,423 @@
+/* The phone app. On a wide screen the map or the rules stand beside the lists; on a phone
+   everything is one column. */
+
+.page.phone .columns {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 25rem);
+}
+
+.phone .card-body > * + * {
+  margin-top: 0.9rem;
+}
+
+/* What the last seal says, in one line that may wrap. */
+.seal-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.5rem;
+  margin-top: 0.6rem;
+  font-size: var(--step--1);
+}
+
+.seal-line .rating {
+  margin-left: 0.1rem;
+}
+
+.inline-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--slate);
+  font-size: var(--step--1);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* A field and its button on one line, if there is room. */
+.one-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.one-line input {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+
+/* ---- questions ---- */
+
+.question {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.question-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem 1rem;
+}
+
+.guard {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.guard .icon {
+  margin-top: 0.12rem;
+  color: var(--intaglio);
+}
+
+.question .actions {
+  margin-top: 0.25rem;
+}
+
+/* ---- location ---- */
+
+.location .card-body > h2 {
+  margin-bottom: -0.65rem;
+}
+
+.sim-map {
+  height: 19rem;
+  border-width: 0 0 1px;
+  border-radius: 11px 11px 0 0;
+}
+
+.typed-position {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.typed-position label {
+  display: grid;
+  gap: 0.2rem;
+  color: var(--slate);
+  font-size: var(--step--1);
+}
+
+.typed-position input {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--step-0);
+}
+
+.typed-position .button {
+  justify-self: start;
+}
+
+.location .field .segmented label {
+  padding-inline: 0.4rem;
+  font-size: var(--step--1);
+}
+
+.location .field-label {
+  font-size: var(--step--1);
+}
+
+.scanner {
+  display: block;
+  width: 100%;
+  max-height: 20rem;
+  border-radius: var(--round);
+  background: #0d1428;
+  object-fit: cover;
+}
+
+/* ---- who may ask, and the rules ---- */
+
+.organisation {
+  padding: 1rem 1.25rem;
+}
+
+.card-head + .organisation {
+  margin-top: 0.4rem;
+}
+
+.organisation + .organisation {
+  border-top: 1px solid var(--rule);
+}
+
+.organisation-head {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(0, 17rem);
+  gap: 0.5rem 1.5rem;
+  align-items: start;
+}
+
+.used > .meter {
+  margin: 0.5rem 0 0.35rem;
+}
+
+.may-ask {
+  margin: 0.6rem 0 0;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  list-style: none;
+}
+
+.may-ask > li {
+  padding: 0.75rem 1rem;
+}
+
+.may-ask > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.ask-first {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.ask-first input {
+  margin: 0;
+}
+
+.rules {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1.1rem;
+  align-items: center;
+}
+
+/* ---- what the owner keeps to themselves ---- */
+
+.kept {
+  padding: 1rem 1.25rem;
+}
+
+.card-head + .kept {
+  margin-top: 0.9rem;
+  border-top: 1px solid var(--rule);
+}
+
+.kept + .kept {
+  border-top: 1px solid var(--rule);
+}
+
+.kept > * + * {
+  margin-top: 0.6rem;
+}
+
+.kept-places {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0;
+  list-style: none;
+}
+
+.kept-places li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.8rem;
+  align-items: center;
+}
+
+.kept-places .icon {
+  color: var(--slate);
+}
+
+.quiet-times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 0.8rem;
+}
+
+.quiet-times label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+@media (max-width: 30rem) {
+  .quiet-times {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .quiet-times label {
+    display: grid;
+    gap: 0.3rem;
+  }
+
+  .quiet-times .quiet {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---- what left this phone, and what the server wrote down ---- */
+
+.ledger > li {
+  display: grid;
+  grid-template-columns: 6.4rem 1.7rem minmax(0, 1fr);
+  gap: 0.6rem;
+  align-items: start;
+  padding-block: 0.6rem;
+}
+
+.ledger time {
+  padding-top: 0.1rem;
+  white-space: nowrap;
+}
+
+.ledger.unmarked > li {
+  grid-template-columns: 6.4rem minmax(0, 1fr);
+}
+
+.ledger .broken {
+  background: var(--danger-wash);
+}
+
+.ledger-check {
+  padding: 0.9rem 1.25rem 0;
+}
+
+.ledger-check + .rows {
+  margin-top: 0.9rem;
+  border-top: 1px solid var(--rule);
+}
+
+.forget {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.4rem 0 0.8rem;
+  padding-left: 1.1rem;
+}
+
+.dialog .forget ~ .note {
+  margin-top: 0.9rem;
+}
+
+/* ---- the notice, and the first start on a real phone ---- */
+
+.notice-items {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+}
+
+.notice-items > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.1rem 0.8rem;
+}
+
+.notice-items .icon {
+  margin-top: 0.12rem;
+  color: var(--intaglio);
+}
+
+.notice-items dt {
+  font-weight: 650;
+}
+
+.notice-items dd {
+  grid-column: 2;
+  margin: 0;
+  color: var(--slate);
+}
+
+.notice-items:lang(hi),
+.notice-items:lang(mr),
+.welcome [lang]:lang(hi),
+.welcome [lang]:lang(mr) {
+  line-height: 1.65; /* Devanagari's marks need the room */
+}
+
+.welcome h1 {
+  margin-bottom: 1rem;
+}
+
+.welcome .notice-items {
+  margin-top: 1.4rem;
+  font-size: 1rem;
+}
+
+.welcome-choices {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 0.6rem;
+  margin: 1.5rem -2rem -4rem;
+  padding: 0.9rem 2rem calc(0.9rem + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+/* ---- the speed test ---- */
+
+.speed-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.speed-table tr + tr {
+  border-top: 1px solid var(--rule);
+}
+
+.speed-table :is(th, td) {
+  padding-block: 0.5rem;
+  vertical-align: baseline;
+}
+
+.speed-table th {
+  font-weight: 400;
+  text-align: left;
+}
+
+.speed-table td {
+  padding-left: 1rem;
+  font-weight: 650;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (max-width: 68rem) {
+  .page.phone .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 46rem) {
+  .organisation,
+  .kept {
+    padding-inline: 1rem;
+  }
+
+  .organisation-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ledger > li,
+  .ledger.unmarked > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.1rem 0.75rem;
+  }
+
+  .ledger > li > * {
+    grid-column: 1;
+  }
+
+  .ledger > li > .ledger-mark {
+    grid-area: 1 / 2 / span 2;
+  }
+
+  .ledger-check {
+    padding-inline: 1rem;
+  }
+
+  .welcome-choices {
+    margin: 1.25rem -1rem -3rem;
+    padding-inline: 1rem;
+  }
+}

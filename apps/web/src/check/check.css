@@ -1,0 +1,58 @@
+.pick {
+  cursor: pointer;
+}
+
+.pick:focus-within {
+  outline: 2px solid var(--intaglio);
+  outline-offset: 2px;
+}
+
+.receipt-box {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.75rem;
+  min-height: 19rem;
+  padding: 2rem 1.25rem;
+  border: 1.5px dashed var(--edge);
+  border-radius: var(--round-card);
+  background: var(--card);
+  text-align: center;
+}
+
+.receipt-box > strong {
+  font-size: var(--step-1);
+}
+
+@media (hover: none) {
+  .receipt-box .with-mouse {
+    display: none;
+  }
+}
+
+.receipt-box:hover,
+.receipt-box.over {
+  border-color: var(--intaglio);
+  background: var(--intaglio-wash);
+}
+
+.check-found > .note {
+  margin-top: 1.25rem;
+}
+
+.check-fails {
+  padding: 1.5rem;
+}
+
+.check-fails h2 {
+  margin: 0.7rem 0 0.35rem;
+  font-size: var(--step-2);
+}
+
+.check-fails p + p {
+  margin-top: 0.5rem;
+}
+
+.check-found .plate h2 {
+  margin-top: 0.6rem;
+}
