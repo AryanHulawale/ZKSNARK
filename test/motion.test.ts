@@ -21,6 +21,26 @@ test("a phone lies still if its sensor reported all along and felt nothing", () 
   assert.equal(motion.stillSinceLast(30_010), undefined, "too soon to tell");
 });
 
+test("a push counts from any side, and a sensor that says nothing isn't a phone that lies still", () => {
+  const browser = new EventTarget();
+  const motion = new Motion();
+  Object.assign(globalThis, { window: browser });
+  try {
+    motion.start();
+    const sent = (x: number | null, y: number | null, z: number | null) => {
+      for (let i = 0; i < 60; i++) browser.dispatchEvent(Object.assign(new Event("devicemotion"), { acceleration: { x, y, z } }));
+      return motion.stillSinceLast();
+    };
+    assert.equal(sent(0.01, 0.02, 0.01), true);
+    for (const [x, y, z] of [[0.4, 0, 0], [0, -0.4, 0], [0, 0, 0.4]]) assert.equal(sent(x, y, z), undefined);
+    assert.equal(sent(null, null, null), undefined);
+    motion.stop();
+    assert.equal(sent(0, 0, 0), undefined, "it no longer listens");
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
 test("a phone that slept doesn't say it lay still: it may have been carried anywhere", () => {
   const motion = new Motion();
   motion.stillSinceLast(0);

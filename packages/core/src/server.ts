@@ -38,6 +38,7 @@ import {
   isField,
   memberMessage,
   MOST_ENTRIES,
+  MOST_FROM_ONE,
   openFits,
   verifyHeadcount,
   windowFits,
@@ -698,9 +699,10 @@ export class Server {
     if (!zone) return reject("unknown-zone");
     // A site code belongs to one batch, and a mark doesn't say which batch it is from.
     if (zone.siteKey !== undefined) return reject("needs-code");
-    const { phones, entries } = await this.#listFor(h);
+    const { phones, counting } = await this.#countingFor(h);
     if (phones < FEWEST_PHONES) return reject("too-few-phones");
-    if (entries.length > MOST_ENTRIES) return reject("too-many-batches");
+    if (counting.length > MOST_ENTRIES) return reject("too-many-batches");
+    const entries = await entriesFor(counting);
     const list = {
       organisation: credential.organisation,
       edition: registry.version,
@@ -712,20 +714,19 @@ export class Server {
     return added === "ok" ? { ok: true } : reject(added);
   }
 
-  // An entry for every batch that can count, from the phones that let this verifier ask and
-  // agreed to be counted. Sorted, so their order doesn't show which are one phone's.
-  async #listFor(h: Headcount & { verifierId: string }): Promise<{ phones: number; entries: bigint[] }> {
-    const entries: bigint[] = [];
+  // Every batch that can count, from the phones that let this verifier ask and agreed to be
+  // counted.
+  async #countingFor(h: Headcount): Promise<{ phones: number; counting: Counting[] }> {
+    const counting: Counting[] = [];
     let phones = 0;
     for (const { deviceId, member } of await this.#store.membersConsentingTo(h.verifierId)) {
       const near = await this.#store.commitmentsOverlapping(deviceId, h.tStart - TAINT_SECONDS, h.tEnd + TAINT_SECONDS);
-      const counting = batchesThatCount(h, near);
-      if (counting.length > 0) phones += 1;
-      for (const { root } of counting) entries.push(entryOf(BigInt(member), BigInt(root)));
-      if (entries.length > MOST_ENTRIES) break;
+      const own = batchesThatCount(h, near).slice(0, MOST_FROM_ONE);
+      if (own.length > 0) phones += 1;
+      for (const { root } of own) counting.push({ member, root });
       await letOthersWork();
     }
-    return { phones, entries: entries.sort((a, b) => (a < b ? -1 : 1)) };
+    return { phones, counting };
   }
 
   // The list a phone proves it is on. Anyone may have it: each entry is a hash that means
@@ -843,6 +844,19 @@ export class Server {
   }
 }
 
+
+type Counting = { member: string; root: string };
+
+// The list for a headcount: an entry for each batch, which takes a while for many. Sorted,
+// so their order doesn't show which are one phone's.
+async function entriesFor(counting: Counting[]): Promise<bigint[]> {
+  const entries: bigint[] = [];
+  for (const { member, root } of counting) {
+    entries.push(entryOf(BigInt(member), BigInt(root)));
+    if (entries.length % 32 === 0) await letOthersWork();
+  }
+  return entries.sort((a, b) => (a < b ? -1 : 1));
+}
 
 // One part of a question: the batch its proof is from, and the time the proof may use.
 type Part = { batch: StoredCommitment; window: Window; proof: Groth16Proof };

@@ -918,6 +918,9 @@ export class PhoneEngine {
     this.#trip = trip;
     this.#set({ here: this.#simulatedPosition() });
     void this.#keep.write("trip", trip);
+    // GPS reports a new position at once. If a jump waited for the timer, one there and back
+    // within ten seconds would leave no trace.
+    if (this.#snapshot.settings.travel === "jump") void this.#run(() => this.#record());
     return this.#saveSettings({ ...this.#snapshot.settings, simulated: to });
   };
 

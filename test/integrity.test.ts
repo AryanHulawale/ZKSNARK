@@ -54,6 +54,8 @@ test("a step faster than any road speed is a jump, after allowing for both fixes
   assert.equal(checkReadings([at(0, T0, 8), at(600, T0 + 10, 8)]).jumps, 0);
   // The same 1 km with two 400 m fixes: each could be 400 m off, so it may be 200 m.
   assert.equal(checkReadings([at(0, T0, 400), at(1000, T0 + 10, 400)]).jumps, 0);
+  // Each of these could be 100 m off, which leaves 800 m: about 79 m/s.
+  assert.equal(checkReadings([at(0, T0, 100), at(1000, T0 + 10, 100)]).jumps, 1);
   // A fix with no accuracy gets no allowance.
   assert.equal(checkReadings([at(0, T0), at(800, T0 + 10)]).jumps, 1);
 });
@@ -108,6 +110,7 @@ test("however slowly its GPS travels, a phone that lies still has gone nowhere",
     last = batch.at(-1);
   }
   assert.equal(glides, 1);
+  assert.deepEqual(followRest([...all].reverse()), followRest(all), "whatever order they come in");
 });
 
 test("fixes coarser than 50 m, and fixes claiming better than 1 m, are counted", () => {

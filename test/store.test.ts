@@ -9,7 +9,7 @@ import { isContinued, isIncluded, leafHash } from "../packages/core/src/hashTree
 import { batchHash } from "../packages/core/src/log.ts";
 import { leafOf, textHash, treeOver } from "../packages/core/src/logbook.ts";
 import { DEFAULT_POLICY, type SignedRegistry } from "../packages/core/src/registry.ts";
-import { openStore, SqliteStore, type NewVerifier } from "../packages/core/src/store.ts";
+import { openStore, SqliteStore, type NewHeadcount, type NewVerifier } from "../packages/core/src/store.ts";
 import type { Query } from "../packages/core/src/protocol.ts";
 import { entryText } from "../apps/web/src/shared/auditText.ts";
 import { areaText, clock, dayClock, shortId } from "../apps/web/src/shared/format.ts";
@@ -512,7 +512,92 @@ test("a question closed by a revoke isn't logged again when it would have run ou
   assert.equal((await store.audit()).length, before);
 });
 
-// ---------------- the database file ----------------
+test("whatever ran out is logged in the order it did, a question or a headcount", async () => {
+  const store = await ready();
+  await store.addHeadcount(headcount({ closesAt: 860 }), 10, 500);
+  await ask(store); // open until 850
+  await store.addHeadcount(headcount({ headcountId: "h-2", closesAt: 840 }), 10, 501);
+  const before = (await store.audit()).length;
+  await store.settle(900);
+  assert.deepEqual((await store.audit()).slice(before).map((e) => [e.time, e.type]), [[840, "counted"], [850, "answer"], [860, "counted"]]);
+});
+
+// ---------------- anonymous headcounts ----------------
+
+const headcount = (change: Partial<NewHeadcount> = {}): NewHeadcount => ({
+  headcountId: "h-1",
+  verifierId: "site-a-security",
+  organisation: "Site A",
+  zone: { lat: 18.922, lon: 72.835, radiusMetres: 100 },
+  purpose: "Attendance",
+  tStart: 120,
+  tEnd: 480,
+  issuedAt: 500,
+  closesAt: 560,
+  signature: "sig-h",
+  edition: 1,
+  phones: 10,
+  entries: ["1", "2"],
+  entriesRoot: "9",
+  ...change,
+});
+
+test("only phones that agreed to be counted, and that let the verifier ask, are listed", async () => {
+  const store = await ready();
+  for (const [deviceId, member] of [["dev-b", "8"], ["dev-c", null]] as const) {
+    await store.addDevice({ deviceId, publicKey: "pk" });
+    await store.setConsent({ ...grantA, deviceId }, 100);
+    await store.setMember({ deviceId, member, time: 90 });
+  }
+  await store.setMember({ deviceId: "dev-a", member: "7", time: 90 });
+  const listed = () => store.membersConsentingTo("site-a-security");
+  assert.deepEqual(await listed(), [{ deviceId: "dev-a", member: "7" }, { deviceId: "dev-b", member: "8" }]);
+  await store.setConsent({ ...grantA, deviceId: "dev-b", granted: false, time: 200 }, 200);
+  assert.deepEqual(await listed(), [{ deviceId: "dev-a", member: "7" }]);
+});
+
+test("when a headcount closes, its list goes, and so does how many were counted beyond what is shown", async () => {
+  for (const [counted, shown] of [[10, 8], [6, 6], [4, null]] as const) {
+    const db = new DatabaseSync(":memory:");
+    const store = new SqliteStore(db);
+    await store.addVerifier(siteA, "hash-a");
+    assert.equal(await store.addHeadcount(headcount(), 10, 500), "ok");
+    for (let i = 0; i < counted; i++) assert.equal(await store.addMark("h-1", { nullifier: `${100 + i}`, proof }), true);
+    await store.addMark("h-1", { nullifier: "100", proof });
+    assert.equal((await store.marks("h-1")).length, counted, "the same phone again is still one");
+    assert.deepEqual([await store.entries("h-1"), (await store.headcount("h-1"))?.shown], [["1", "2"], null]);
+
+    await store.settle(561);
+    const closed = await store.headcount("h-1");
+    assert.deepEqual([closed?.closed, closed?.shown], [true, shown]);
+    assert.equal(await store.addMark("h-1", { nullifier: "200", proof }), false);
+    assert.equal((await store.marks("h-1")).length, shown ?? 0);
+    assert.equal(await store.entries("h-1"), undefined);
+    assert.equal(db.prepare("SELECT entries FROM headcounts").get()?.entries, null, "nor is the list left in the file");
+    assert.equal(JSON.parse((await store.audit()).at(-1)!.details).count, shown);
+  }
+});
+
+test("a headcount beyond the daily limit isn't taken, and that is logged", async () => {
+  const store = await ready();
+  assert.equal(await store.addHeadcount(headcount(), 1, 500), "ok");
+  assert.equal(await store.addHeadcount(headcount(), 9, 500), "repeated");
+  assert.equal(await store.addHeadcount(headcount({ headcountId: "h-2" }), 1, 501), "over-budget");
+  const last = (await store.audit()).at(-1)!;
+  const { headcountId, reason } = JSON.parse(last.details);
+  assert.deepEqual([last.type, last.time, headcountId, reason], ["refusal", 501, "h-2", "over-budget"]);
+  assert.equal(await store.headcount("h-2"), undefined);
+});
+
+test("a headcount goes a year after it closed, with its marks", async () => {
+  const store = await ready();
+  await store.addHeadcount(headcount(), 10, 500);
+  for (let i = 0; i < 6; i++) await store.addMark("h-1", { nullifier: `${i}`, proof });
+  await store.settle(560 + 365 * DAY);
+  assert.deepEqual([(await store.headcountsBy("site-a-security")).length, (await store.marks("h-1")).length], [1, 6]);
+  await store.settle(561 + 365 * DAY + 600);
+  assert.deepEqual([(await store.headcountsBy("site-a-security")).length, (await store.marks("h-1")).length], [0, 0]);
+});
 
 // ---------------- the log's tree, and batches on record ----------------
 
@@ -546,6 +631,13 @@ test("many batches with nothing else to log get an entry of their own", async ()
   const log = await store.audit();
   assert.deepEqual(log.map((e) => [e.type, JSON.parse(e.details).count]), [["consent", undefined], ["batches", 1024]]);
   assert.equal(await store.placeOf("dev-a", "1025"), undefined);
+});
+
+test("what ran out before is logged first then, too", async () => {
+  const store = await ready();
+  await ask(store); // open until 850
+  for (let i = 0; i < 1024; i++) await store.appendCommitment(batch(`${i + 1}`, 1000 + 10 * i), 1010 + 10 * i);
+  assert.deepEqual((await store.audit()).map((e) => [e.time, e.type]), [[100, "consent"], [250, "question"], [850, "answer"], [1010 + 10 * 1023, "batches"]]);
 });
 
 test("the log has a hash tree over all its entries, which shows each one's place and that it only grew", async () => {
@@ -607,6 +699,23 @@ test("erasing a phone deletes all about it but the answers others have, and what
   assert.equal(await store.device("dev-a"), undefined, "registering again doesn't bring it back");
 });
 
+test("a question that had run out before its phone was erased ended when it ran out", async () => {
+  const store = await ready();
+  await ask(store); // open until 850
+  await store.eraseDevice("dev-a", 900);
+  assert.deepEqual((await store.audit()).slice(2).map((e) => [e.time, e.type]), [[850, "answer"], [900, "erasure"]]);
+  assert.equal((await store.query("q-1"))?.answeredAt, null);
+});
+
+test("a batch that two answers rest on is kept as long as the later one", async () => {
+  const store = await ready();
+  await store.appendCommitment(batch("111", 100), 210);
+  await ask(store, { queryId: "long", expiresAt: 850 });
+  await ask(store, { queryId: "short", expiresAt: 600 });
+  for (const queryId of ["long", "short"]) await store.closeQuery(queryId, { state: "proved", proofs: [{ root: "111", proof }], assurance: high }, 260);
+  assert.equal((await store.batchesOf("dev-a"))[0].keptUntil, 850 + 365 * DAY);
+});
+
 test("batches go after two days unless an answer needs them, and answers after a year", async () => {
   const store = await ready();
   for (const c of [batch("111", 100), batch("222", 110), batch("333", 120)]) await store.appendCommitment(c, 210);
@@ -640,6 +749,19 @@ test("an erased phone's key goes when the last answer about it does", async () =
   await store.settle(851 + 365 * DAY + 600);
   assert.equal(await store.keyOf("dev-a"), undefined);
 });
+
+test("that goes for an answer that rests on no batch, too", async () => {
+  const store = await ready();
+  await ask(store);
+  await store.closeQuery("q-1", { state: "no-proof" }, 260);
+  await store.eraseDevice("dev-a", 300);
+  await store.settle(301 + 2 * DAY);
+  assert.equal(await store.keyOf("dev-a"), "pk-a");
+  await store.settle(851 + 365 * DAY);
+  assert.equal(await store.keyOf("dev-a"), undefined);
+});
+
+// ---------------- the database file ----------------
 
 test("everything survives closing and reopening the database file", async () => {
   const file = path.join(os.tmpdir(), `queryguard-store-${process.pid}-${Date.now()}.db`);

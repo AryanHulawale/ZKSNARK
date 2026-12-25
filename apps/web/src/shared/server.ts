@@ -1,12 +1,16 @@
 // Whether the QueryGuard server can be reached. Every request tells; when none has for a
 // few seconds, this asks. Screens that couldn't open try again once `back` goes up.
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { hosted } from "./space.ts";
 
 export type ServerState = { up: boolean | null; back: number }; // up: null until the first answer
 
 // Whether this page is open on the computer the server runs on.
-export const onThisComputer = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+export const onThisComputer = () => !hosted && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+
+// Whether this page can show another device the way in.
+export const canInvite = () => hosted || onThisComputer();
 
 const ASK_EVERY_MS = 3000;
 
@@ -44,6 +48,19 @@ function subscribe(listener: () => void) {
     clearInterval(timer);
     timer = undefined;
   };
+}
+
+// Whether the public website has somewhere to keep data; undefined until it has said so.
+export function useKept(): boolean | undefined {
+  const [kept, setKept] = useState<boolean>();
+  useEffect(() => {
+    if (!hosted) return;
+    fetch("/api/health", { cache: "no-store" })
+      .then((reply) => reply.json())
+      .then((health: { kept?: boolean }) => setKept(health.kept))
+      .catch(() => undefined);
+  }, []);
+  return kept;
 }
 
 export const useServer = () => useSyncExternalStore(subscribe, () => state);

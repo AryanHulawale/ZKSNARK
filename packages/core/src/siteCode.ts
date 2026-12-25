@@ -52,13 +52,14 @@ export function isSiteCode(siteKey: string, c: SiteCode): Promise<boolean> {
 
 // The link a site's QR code holds. The code comes after the #, so opening the link never
 // sends it to any server.
-export function siteCodeLink(origin: string, c: SiteCode): string {
-  return `${origin}/phone#site=${c.zoneId}.${c.slot}.${c.code}`;
+// On the public website it also names the space the site is in.
+export function siteCodeLink(origin: string, c: SiteCode, space?: string): string {
+  return `${origin}/phone#${space ? `space=${space}&` : ""}site=${c.zoneId}.${c.slot}.${c.code}`;
 }
 
 // The code in a scanned or pasted link; undefined if there is none.
 export function siteCodeFrom(text: string): SiteCode | undefined {
-  const found = /#site=([a-z0-9-]{3,40})\.(\d{1,12})\.([A-Za-z0-9_-]{86})$/.exec(text.trim());
+  const found = /[#&]site=([a-z0-9-]{3,40})\.(\d{1,12})\.([A-Za-z0-9_-]{86})$/.exec(text.trim());
   return found ? { zoneId: found[1], slot: Number(found[2]), code: found[3] } : undefined;
 }
 

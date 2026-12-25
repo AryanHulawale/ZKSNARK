@@ -1,828 +1,715 @@
-# The QueryGuard protocol (phases 2 to 5)
+# The QueryGuard protocol
 
-How a phone, the server, a verifier and the authorizer talk to each other, the rules that stop
-each kind of cheating, how QueryGuard decides which questions get an answer, and how the server
-judges how far a proof's evidence can be trusted. The code is in `packages/core/src/`:
-- `device.ts`
-- `registry.ts`
-- `guard.ts`
-- `overlap.ts`
-- `answering.ts`
-- `commitment.ts`
-- `integrity.ts`
-- `consent.ts`
-- `protocol.ts`
-- `server.ts`
-- `store.ts`
-- `audit.ts`
-- `prover.ts`
-- `check.ts`
-- `wire.ts`
+How a phone, the server, a verifier and the admin talk to each other, what each of them checks, and
+what every rule is there to stop. The code is in `packages/core/src/` and the HTTP routes are in
+`apps/api/src/app.ts`. Every rule has a test in `test/`.
 
-The HTTP routes are in `apps/api/src/app.ts`.
+1. [Who's who](#1-whos-who)
+2. [The flow](#2-the-flow)
+3. [The rules the admin signs](#3-the-rules-the-admin-signs)
+4. [What the phone records and seals](#4-what-the-phone-records-and-seals)
+5. [Who may ask](#5-who-may-ask)
+6. [Questions](#6-questions)
+7. [QueryGuard, on the phone](#7-queryguard-on-the-phone)
+8. [Answers](#8-answers)
+9. [How far the evidence is trusted](#9-how-far-the-evidence-is-trusted)
+10. [Site codes](#10-site-codes)
+11. [Headcounts](#11-headcounts)
+12. [The signed log](#12-the-signed-log)
+13. [The verifier's own check, and receipts](#13-the-verifiers-own-check-and-receipts)
+14. [What the phone's owner can do](#14-what-the-phones-owner-can-do)
+15. [HTTP](#15-http)
+16. [Storage](#16-storage)
+17. [Numbers](#17-numbers)
+18. [Breaking the rules on purpose](#18-breaking-the-rules-on-purpose)
+19. [Not covered](#19-not-covered)
 
-Every rule below has a test. They are in `test/`, in files named after the code they check, with
-these besides:
-- `test/authorizer.test.ts`: the authorizer, its editions and the verifiers' accounts
-- `test/gate.test.ts`: the assurance gate on the server
-- `test/api.test.ts`: the HTTP routes
-- `test/cli.test.ts`: the two command-line tools
+In the signed texts below, ⏎ is a line break. Names and purposes are written as JSON, so no text in
+one can pass for another field.
 
-## Who's who
+## 1. Who's who
 
 | Who | Holds | Does |
 |---|---|---|
-| **Authorizer** | A signing key, in the admin's browser | Signs the rules: the zones, the verifiers it approves and the limits |
-| **Verifier** | A token to sign in with, and a signing key in its dashboard's browser | Signs questions, and checks the answers itself |
+| **Admin** (in the code: the authorizer) | A signing key, in one browser | Signs the rules: the zones, the approved verifiers and the limits |
+| **Verifier** | A token to sign in with, and a signing key in its browser | Signs questions, and checks the answers itself |
 | **Phone** | A signing key, its readings, and QueryGuard's record of what it has answered | Signs batches, permissions and answers |
-| **Server** | What the others signed, and the audit log. No signing key | Applies the same rules first, passes things on, verifies proofs and runs the assurance gate |
+| **Site screen** | A signing key, on the screen itself | Shows a new signed code every 30 seconds |
+| **Server** | What the others signed, and a key for its log | Applies the same rules first, passes things on, verifies proofs, rates the evidence, and signs its log |
 
-Every key is ECDSA P-256. In a browser it is made with WebCrypto, and its private half can't be
-read out.
+Every key is ECDSA P-256. In a browser it is made with WebCrypto, and its private half can't be read
+out. A key's fingerprint is the first 80 bits of its SHA-256, as five groups of four hex digits.
 
-## The flow
+## 2. The flow
 
 ```mermaid
 sequenceDiagram
-    participant A as Authorizer (admin console)
-    participant P as Phone (prover)
+    participant A as Admin
+    participant P as Phone
     participant S as Server
     participant V as Verifier
-    A->>S: claim(setup code, public key)
-    V->>S: sign in, send the key its questions will be signed with
-    A->>S: publish edition n (zones, approved keys, limits, signature)
+    A->>S: edition n of the rules (zones, approved keys, limits, the log's key), signed
     P->>S: register(public key)
-    S->>P: the edition, and the authorizer's key
-    Note over P: checks the signature, keeps to this authorizer from now on
-    P->>S: permission(verifier, grant, time, signature)
-    loop every batch (at most 1 hour of readings)
-        Note over P: integrity checks on the batch's readings
-        P->>S: commit(deviceId, root, tFrom, tTo, integrity counts, signature)
-        S->>P: receipt with the batch's number
+    S->>P: the edition
+    Note over P: checks it, and keeps to this admin from now on
+    P->>S: permission for a verifier, signed
+    loop once a minute
+        P->>S: commit(root, tFrom, tTo, counts, witness), signed
+        S->>P: the batch's number
     end
-    V->>S: question(phone, circle, tStart, tEnd, nonce, times, signature)
-    Note over S: checks the approval, the signature, the permission and the daily limit, gives it a number
-    P->>S: read inbox (signed, time-stamped)
-    S->>P: open questions, each with its number
-    Note over P: QueryGuard: ALLOW, COARSEN or DENY, or ignore it
-    opt the gate will want a step-up
-        P->>S: commit(the readings so far, then one fresh fix sealed on its own)
+    V->>S: question(area, side, time, parts, purpose, nonce), signed
+    Note over S: checks it, writes it in the log, names the entry
+    P->>S: read inbox, signed
+    S->>P: open questions
+    Note over P: QueryGuard rules on each
+    opt the evidence is Medium
+        P->>S: commit(one fresh reading)
     end
-    P->>S: proof for a registered zone (naming the fresh fix, if any), or a decline, or a refusal, signed
-    Note over S: verifies the proof, then the assurance gate: PROCEED, STEP-UP or DENY
-    S->>V: PROVED or DENIED (proof, public inputs, assurance, evidence), REFUSED or NO PROOF
-    Note over V: checks the answer itself, the gate's decision included
+    P->>S: one proof for each part, or a decline, or a refusal, signed
+    Note over S: verifies the proofs, then rates the evidence
+    S->>V: proved, denied, refused or no proof
+    Note over V: checks all of it itself
+    S->>V: a signed head of the log, with the entries behind this answer
+    Note over V: checks what came first
 ```
 
-1. **Set the rules.** The authorizer publishes an edition: the zones that may be asked about,
-   the verifiers allowed to ask, each with its key, and the limits.
-2. **Register.** The phone creates its key pair. Its device id is the first 128 bits of SHA-256
-   of the public key. It fetches the edition in force and checks it.
-3. **Allow.** The phone signs a permission for each verifier its owner lets ask, and a
-   withdrawal when they change their mind.
-4. **Commit.** Readings are grouped into batches; the web app seals one a minute. For each
-   batch the phone runs the integrity checks (below) on its readings, gives every reading a
-   random salt, builds a Poseidon Merkle tree, and signs `(deviceId, root, tFrom, tTo,
-   counts)`. `tFrom` and `tTo` are the times of the first and last reading. Only this signed
-   commitment leaves the phone. The server's receipt gives the batch's number.
-5. **Ask.** The verifier's dashboard writes the question itself: the phone, a circle, a time
-   window, a random 248-bit nonce, and when it was asked and runs out. It signs all of that.
-   The server applies the rules below and gives the question a number.
-6. **Rule.** The phone reads its inbox. QueryGuard checks the question and rules on it: answer
-   for the zone asked about, answer for a wider one, refuse, or ignore it.
-7. **Answer.** For the zone QueryGuard picked, the phone looks for a committed reading that is
-   inside it and inside the **effective window**: the question's window clipped to the batch's
-   signed span. It looks only in batches numbered before the question, and of those it picks
-   the one the gate will treat best.
-   - If it finds one, it sends a proof bound to the nonce and signs the answer with its
-     device key. If the gate will want a step-up, it first seals the readings it has so far
-     (batches can't overlap, so they must go first), then one fresh fix in a batch of its
-     own. It sends both and names the fresh one in the answer.
-   - Otherwise it sends a signed decline.
-8. **Judge.** The server verifies the proof, then applies the assurance gate (below). A
-   denied answer keeps its proof, so the verifier gets both results: whether the proof holds,
-   and how far its evidence can be trusted.
-9. **Result.** The verifier sees `waiting`, `proved`, `denied`, `refused` or `no-proof`. It
-   never sees coordinates.
-10. **Check.** For a proof, proved or denied, the verifier's dashboard checks the answer
-    itself instead of taking the server's word for it. See "The verifier's own check" below.
+## 3. The rules the admin signs
 
-## QueryGuard (phase 5)
+One document, the **registry**, holds the limits, the zones and the approved verifiers. The admin
+signs the whole of it. Each version is an **edition** with the next number, so taking a zone or a
+verifier away means publishing an edition without it.
 
-One proof says little: "inside this zone at some moment in that time". Many together can say a
-lot. A verifier that may ask about any circle, as often as it likes, can move a small circle
-around until the answers give the place away. QueryGuard stands in front of the prover, on the
-phone, and stops that. The authorizer sets the rules, and the phone applies them itself, so
-neither the server nor a verifier can get around them.
-
-### The rules: one signed registry
-
-The registry is one document: the limits, the zones and the approved verifiers. The authorizer
-signs the whole of it. Each version is an **edition** with the next number, so taking a zone or
-a verifier away means publishing an edition without it.
+```
+queryguard/registry/v2 ⏎ version ⏎ issuedAt
+⏎ [gridStep, minRadiusMetres, budget, narrowestMetres, pooledMetres, refusals]
+⏎ [[zoneId, name, area, siteKey or null], …]
+⏎ [[verifierId, name, organisation, purposes, publicKey, expiresAt], …]
+⏎ logKey
+```
 
 | Limit | Default | Choices | What it means |
 |---|---|---|---|
-| `gridStep` | 1000 | 500, 1000, 2000, 5000 or 10,000 | Zones are centred where the lines of a grid cross. The step is in millionths of a degree: 1000 is 0.001°, about 111 m of latitude |
-| `minRadiusMetres` | 100 | 50 to 2000 | No zone has a smaller radius |
+| `gridStep` | 1000 | 500, 1000, 2000, 5000 or 10,000 | Zones are centred on the crossings of a grid, or have their corners there. In millionths of a degree: 1000 is 0.001°, about 111 m of latitude |
+| `minRadiusMetres` | 100 | 50 to 2000 | No zone is smaller |
 | `budget` | 10 | 1 to 200 | Questions one organisation may ask one phone in any 24 hours |
-| `narrowestMetres` | 100 | 10 to `minRadiusMetres` | An organisation's answers, put together, never place a phone in less area than a circle of this radius |
+| `narrowestMetres` | 100 | 10 to `minRadiusMetres` | One organisation's answers, put together, never place a phone in less area than a circle of this radius |
+| `pooledMetres` | 50 | 0 (no limit), or 10 to `narrowestMetres` | The same for the answers of all organisations together |
 | `refusals` | `explained` | `explained`, `uniform` | Say why a question was refused, or let a refusal read as "no proof" |
 
-A zone has an id, a name, a centre on the grid and a radius of whole metres, at most 5 km. A
-verifier has an id, a name, an organisation, its public key and the time its approval runs out.
+**A zone** is a circle with a radius of whole metres, or a shape with 3 to 8 corners and no dents. A
+shape has at least the area of the smallest circle, and is at least `minRadiusMetres` across in every
+direction. No zone reaches further than 5 km from its middle, because the circuit's flat map drifts
+beyond that. A zone can have a site key (see [Site codes](#10-site-codes)).
 
-The signed text is `queryguard/registry/v1 ⏎ version ⏎ issuedAt ⏎ limits ⏎ zones ⏎ verifiers`,
-where ⏎ is a line break. The last three are written as JSON arrays, so nothing in a name can pass
-for another field.
+**An approved verifier** has a name, an organisation, one to six purposes it may ask for, its public
+key, and the time its approval runs out.
 
-The server checks an edition when it is published. Every phone and dashboard checks the
-signature and the edition's own rules again for itself.
+**`logKey`** is the key the server signs its log with, so phones and verifiers know whose word to hold
+it to.
 
-| Rule | What it stops | Rejection |
+| Rule for an edition | What it stops | Rejection |
 |---|---|---|
-| There is an authorizer, and it signed the edition | Rules from anyone else | `no-authorizer`, `bad-signature` |
-| The limits are among the choices above; each zone is on the grid, no smaller than the smallest and at most 5 km; ids are used once; names are 1 to 80 characters; keys look like keys | A mistake, or a careless authorizer, giving away more than the rules mean to | `bad-registry`, with the problem in words |
+| There is an admin, and that key signed the edition | Rules from anyone else | `no-authorizer`, `bad-signature` |
+| Limits, zones, names, keys and purposes are as described above. Ids are used once, and no two zones cover exactly the same area | A mistake, or a careless admin, giving away more than the rules mean to | `bad-registry`, with the problem in words |
 | An organisation's name is spelled one way | A second spelling with a daily limit of its own | `bad-registry` |
-| Each approved verifier has an account on this server | An approval nobody could use | `bad-registry` |
-| Its number is one more than the last edition's | Bringing back an old edition | `not-next-version` |
+| Every approved verifier has an account here, and `logKey` is this server's | An approval nobody could use; a log nobody signs | `bad-registry` |
+| Its number is one more than the last one's | Bringing back an old edition | `not-next-version` |
 
-A phone takes an edition only from the authorizer it knows, and only with a higher number than
-the one it has. Whatever it doesn't take, it keeps to the rules it has.
+The server checks an edition when it is published. Every phone and dashboard checks the signature and
+the edition's own rules again. A phone takes an edition only from the admin it knows, and only with a
+higher number than the one it has. Whatever it doesn't take, it keeps to the rules it has.
+
+**Zones that cross.** If two zones cross so that a thin piece is left over between them, whoever was
+told about one is refused the other. The admin's **Zones** page finds such pairs before they are
+published (`crossings` in `guard.ts`). Give each site one zone.
+
+### Becoming the admin
+
+The first browser that opens `/admin` on the server's own computer becomes the admin: it makes a key
+and the server takes it. From another computer, or once there is an admin, this takes a **setup
+code**: `npm run admin -- setup` prints one, `qga_` and 18 random bytes. Only the latest one works,
+once, for 15 minutes, and the server keeps only its SHA-256. Behind another web server every request
+looks as if it came from this computer, so set `NODE_ENV=production` there: a code is then always
+needed.
+
+A new admin replaces the old one:
+
+- **On the server,** the old one's rules stop counting at once, and no question gets through until
+  the new one publishes. The console fills in the old zones and limits to start from, but not the
+  verifiers: approving a key vouches for it, so the new admin has to do that again.
+- **On a phone,** nothing changes until its owner accepts the new key. When they do, the old rules go
+  and so does every permission, because the new admin may use the same id for somebody else.
+  QueryGuard's record stays, so the limits don't start afresh.
 
 ### Approving a verifier
 
-An account lets a verifier sign in. Asking takes the authorizer's approval too:
+1. The admin adds an account, in the console or with `npm run verifier -- add`, and hands over its
+   token: `qgv_` and 32 random bytes. It is shown once. The server keeps only its SHA-256.
+2. At its first sign-in the dashboard makes a key pair and sends in the public half.
+3. The console shows that key's fingerprint, and the verifier reads out the one on its own screen. If
+   they match, the admin approves the key, for 180 days unless the date is changed, and publishes.
 
-1. The admin adds the account, in the console or with `npm run verifier -- add`, and hands over
-   its token.
-2. At its first sign-in, the dashboard makes a key pair and sends in the public half.
-3. The console shows the key's fingerprint: the first 80 bits of its SHA-256, as five groups of
-   four hex digits. The verifier reads out the one on its own screen. If they match, the admin
-   approves the key, for 180 days unless the date is changed, and publishes.
+So a stolen token isn't enough to ask: the thief's browser has another key.
 
-So a stolen token isn't enough to ask: the thief's browser has another key. The console shows
-when an account sends in a key other than the approved one, and the dashboard warns its owner.
-Accounts, tokens and keys take effect at once; an approval counts from the edition it is in.
+## 4. What the phone records and seals
 
-### The authorizer, and changing it
+The phone takes a reading every 10 seconds. Once a minute it seals the new ones as a **batch**: it
+gives each reading a random salt, hashes `Poseidon(lat, lon, t, salt)` into a Merkle tree of up to
+1,024 readings, and signs a commitment. Only the commitment leaves the phone.
 
-`npm run admin -- setup` prints a setup code: `qga_` and 18 random bytes. Whoever enters it in
-the console becomes the authorizer, with a key made in that browser. Only the latest code works,
-once, for 15 minutes, and the server keeps only its SHA-256.
+```
+queryguard/commitment/v3 ⏎ deviceId ⏎ root ⏎ tFrom ⏎ tTo
+⏎ readings=N simulated=N jumps=N glides=N coarse=N too-precise=N gaps=N clock-off=0|1
+⏎ witness
+```
 
-Entering another code replaces the authorizer:
-- **On the server,** the old one's rules stop counting at once, so no question gets through until
-  the new one publishes. Its first edition carries on the numbers. The console fills in the old
-  zones and limits to start from, but not the verifiers: approving a key vouches for it, so the
-  new authorizer has to do that itself.
-- **On a phone,** nothing changes until its owner accepts the new key. A phone keeps to the first
-  authorizer it meets, so whoever takes over a server can't change the rules on the phones. Until
-  then the phone goes by the edition it has, and still answers a verifier approved there. When
-  the owner accepts, the old rules go and so does every permission, because the new authorizer may
-  use the same id for someone else. QueryGuard's record stays, so the limits don't start afresh.
+`tFrom` and `tTo` are the times of the first and last reading. The counts are explained under
+[How far the evidence is trusted](#9-how-far-the-evidence-is-trusted). The witness holds a hidden site
+code, or is random (see [Site codes](#10-site-codes)).
 
-### What the phone checks
+**Remembered places.** Two GPS fixes at one spot differ by some metres. Over many nights that wears
+the overlap limit down: near a zone's edge the phone says yes one night and no the next, and how often
+it does shows how near the edge is. So once a phone has stayed within 50 m for three minutes (at least
+five fixes), the middle of those fixes becomes a remembered place. From then on every reading within
+50 m of it is sealed at that one spot, until the phone is more than 75 m away. The integrity checks
+still run on the real fixes. The cost: near such a place the phone can be up to 75 m from where it
+answers. Short stops are forgotten after a day, other places 90 days after the last visit.
 
-QueryGuard checks each question in this order and stops at the first that fails.
+| Rule for a batch, on the server | What it stops | Rejection |
+|---|---|---|
+| Signed with the key of a registered phone | Forged batches; one phone posing as another | `unknown-device`, `bad-signature` |
+| The counts are possible, and the root is a number the circuit can hold | Counts no phone's checks could produce; one root written two ways | `bad-integrity`, `bad-number` |
+| Times are whole seconds, `tFrom ≤ tTo`, and the batch covers at most an hour | One batch claiming to cover all of yesterday | `bad-span`, `span-too-long` |
+| The last reading is at most 60 s in the future | Committing "predicted" readings | `from-the-future` |
+| It arrives within 10 minutes of its last reading | Writing history later, once you know what will be asked | `committed-too-late` |
+| It starts after the phone's last batch ended | Keeping two histories for the same minutes and picking one later | `overlaps-earlier-batch` |
+| A root is accepted once per phone | The same batch again under another span | `duplicate-root` |
+
+The very same commitment sent again gets the same receipt, however late it comes, so a phone that
+never got the first one isn't stuck. The receipt holds the batch's number. Batches and questions are
+numbered in one row, so "before the question" is exact.
+
+A phone that is offline for more than ten minutes can't commit those minutes later, so it can never
+prove anything about them. That is the price of not letting anybody write history.
+
+## 5. Who may ask
+
+A verifier needs an account, a key the admin has approved, and **the owner's permission**, signed by
+the phone at each change:
+
+```
+queryguard/consent/v1 ⏎ deviceId ⏎ verifierId ⏎ grant|revoke ⏎ time
+```
+
+| Rule | What it stops | Rejection |
+|---|---|---|
+| Signed by the phone it is about | Letting somebody ask about another person's phone | `unknown-device`, `bad-signature` |
+| Names a verifier that exists | Permissions for nobody | `unknown-verifier` |
+| Signed within 5 minutes of the server's clock, and after the phone's last change for this verifier | Replaying an old "yes" to undo a later "no" | `stale-consent` |
+
+A "no" closes that verifier's open questions as "no proof". A verifier can list only the phones that
+let it ask now. The phone goes by its own record of who may ask, not by the server's.
+
+## 6. Questions
+
+A question asks: was this phone inside this area, or outside it, at some moment of this time? With
+several **parts**, it asks that for each of 2 to 12 equal stretches of the time, each at least a minute
+long, and needs a proof for every one. The verifier signs all of it:
+
+```
+queryguard/question/v2 ⏎ verifierId ⏎ deviceId ⏎ area ⏎ inside|outside ⏎ parts ⏎ purpose
+⏎ tStart ⏎ tEnd ⏎ nonce ⏎ issuedAt ⏎ expiresAt
+```
+
+The area is written in the circuit's own whole numbers, so everybody writes the same text. The nonce is
+random, below 2²⁴⁸. The question's id is the first 16 bytes of the text's SHA-256, and the phone signs
+its answer over that id, so an answer can't be moved to a question that says something else.
+
+| Rule, on the server | What it stops | Rejection |
+|---|---|---|
+| The times and parts are possible, and the nonce fits the circuit | Questions no batch could answer | `bad-window`, `bad-nonce` (HTTP 400) |
+| There are rules in force, and this verifier is approved in them | Asking with only an account | `no-rules`, `not-approved` |
+| The approved key signed exactly this question | A stolen token; a question changed on the way | `bad-signature` |
+| Its purpose is one the verifier is approved for | Asking for reasons nobody agreed to | `wrong-purpose` |
+| Signed within the last minute, and open for at most 10 minutes | A signed question kept and used later | `stale-question` |
+| The phone lets this verifier ask | Questions its owner never agreed to | `not-allowed` |
+| It hasn't been asked before | The same question twice | `repeated` |
+| The organisation has questions left for this phone | Asking until the answers add up | `over-budget` |
+
+An unknown phone gets the same `not-allowed` as one that said no, so nobody can find out which phones
+exist.
+
+**Reading the inbox.** Only the phone may read its questions, because a question shows what a verifier
+is interested in. It signs `queryguard/inbox/v1 ⏎ deviceId ⏎ time`, which works for a minute.
+
+## 7. QueryGuard, on the phone
+
+One proof says little: "inside this zone at some moment of that time". Many together can say a lot. A
+verifier that may ask about any circle, as often as it likes, finds a phone in 15 to 19 questions
+([the attack lab](attack-lab.md) does it). QueryGuard stands in front of the prover, on the phone, and
+stops that. The admin sets the rules and the phone applies them itself, so neither the server nor a
+verifier can get around them.
+
+It checks a question in this order, and stops at the first thing that fails:
 
 | Check | If it fails |
 |---|---|
 | The phone has rules | Ignored: `no-rules` |
 | The verifier is approved in them, and the approval hasn't run out | Ignored: `not-approved` |
-| The approved key signed exactly this question, for this phone, and its id is its own | Ignored: `bad-signature` |
-| The phone's owner lets this verifier ask, by the phone's own record | Ignored: `not-allowed` |
-| It hasn't run out, wasn't asked more than 5 minutes in the future, and stays open at most 10 minutes | Ignored: `stale` |
-| It hasn't been answered. If the answer may not have arrived, the ruling is the one made before | Ignored: `repeated` |
-| The organisation has asked this phone fewer questions than the limit in the last 24 hours | **DENY**: `over-budget` |
-| A registered zone covers all of the circle asked about | **DENY**: `no-zone` |
-| The answer for one of those zones can't place the phone in too small an area. The smallest that passes is used | **DENY**: `too-narrow` |
+| The approved key signed exactly this question, for this phone | Ignored: `bad-signature` |
+| The owner lets this verifier ask | Ignored: `not-allowed` |
+| It hasn't run out, wasn't asked more than 5 minutes in the future, and is open for at most 10 minutes | Ignored: `stale` |
+| It hasn't been answered. If the answer may not have arrived, the earlier ruling stands | Ignored: `repeated` |
+| The verifier is approved for this purpose | Ignored: `wrong-purpose` |
+| The organisation has questions left today | **DENY**: `over-budget` |
+| A registered zone covers all of the area asked about | **DENY**: `no-zone` |
+| One of those zones can be answered for without placing the phone too closely. The smallest one is used | **DENY**: `too-narrow` |
+| The answer doesn't tell all organisations together too much | **WITHHOLD** |
 
-If all of them pass, the ruling is **ALLOW** when the zone is exactly the circle asked about, and
-**COARSEN** when it is a wider one. The fourth answer in the report, **STEP-UP**, belongs to the
-assurance gate: it is about how far the evidence can be trusted, not about who is asking.
+If everything passes, the ruling is **ALLOW** when the zone is exactly the area asked about, and
+**COARSEN** when it is a wider one.
 
-An ignored question gets no answer at all, because nobody entitled to one asked for it. The
-server applies the same checks first, so the phone seldom sees one: mostly when it goes by
-another edition than the server, say because its owner hasn't accepted a new authorizer.
-
-The clock is the phone's own.
+An ignored question gets no answer at all, because nobody entitled to one asked it. No check looks at
+where the phone was. If it did, the refusal itself would tell.
 
 ### The overlap limit
 
-A proof says the phone was in a zone. "No proof" may only mean its owner said no, but a verifier
-will read it as "it wasn't there", so QueryGuard does too. Put together, answers can place a phone
-more closely than any one zone:
-- a yes for two zones that overlap places it where they overlap;
-- a yes for one and a no for the other places it in what is left of the first.
+Put together, answers can place a phone more closely than any one zone: two yeses place it where the
+zones overlap, and a yes and a no place it in what is left of the first. "No proof" may only mean that
+its owner said no, but a verifier will read it as "it wasn't there", so QueryGuard does too.
 
-Which answers belong to the same place, only the phone's owner knows. Someone at home on Monday
-night and again on Tuesday night is in the same place, whatever they answered from work in
-between. So QueryGuard doesn't guess. Before it answers, it works out the smallest area that a
-yes **or** a no could leave together with **any** choice of the organisation's earlier answers.
-If that is less than a circle of `narrowestMetres` (less 1%, for rounding), it tries the next
-larger zone around the question, and refuses if none passes.
+Which answers belong to the same place, only the owner knows. Somebody at home on Monday night and
+again on Tuesday night is in the same place, whatever they answered from work in between. So QueryGuard
+doesn't guess. Before it answers, it works out the smallest area that a yes **or** a no could leave,
+together with **any** choice of the organisation's earlier answers. If that is less than a circle of
+`narrowestMetres` (less 1% for rounding), it tries the next larger zone, and refuses if none passes.
 
-- **Answers count for good,** not for a day. The phone keeps, for each organisation and zone,
-  whether it has said yes and whether it has said no.
-- **An answer that earlier ones already give away adds nothing,** so asking the same question
-  again passes this check. It still uses up a question.
+- **Answers count for good,** not for a day.
+- **An answer that earlier ones already give away adds nothing,** so asking the same thing again
+  passes. It still uses up a question.
 - **A denied proof counts as a yes:** it holds, so the verifier knows. A refusal counts as nothing.
-- **It never looks at where the phone is,** only at zones asked about and answers given. The
-  verifier knows both already, so a refusal tells it nothing new.
-- **It takes every fix as exact,** and that is its weak spot. Near the edge of a zone, GPS error makes
-  a phone that hasn't moved say yes one night and no the next, and how often it does tells how near the
-  edge is. The limit counts only that both were said. In the attack lab, two weeks of nightly questions
-  got past it for 23 homes in 60, and far past it for 11 of them: see
-  [the attack lab](attack-lab.md#h3-night-after-night).
+- **A yes to "was it outside?"** counts as a no about the zone.
 
-The areas are measured line by line across the circles, not estimated from points. With 200
-earlier answers around the question it takes about 0.1 s on the laptop.
+The areas are measured line by line across the zones, not estimated from points.
+
+### The limit for everybody together
+
+Two organisations that share what they learn could get past a limit that each has on its own. So the
+phone also adds up what it told everybody, against the looser `pooledMetres`.
+
+Failing this check says something about other organisations' questions, so nothing may show that it
+failed. The verifier gets an ordinary "no proof", as from a phone that wasn't there. No proof is tried,
+the zone isn't widened, and the server isn't told. Only the phone's owner sees that it was kept back
+(ruling **WITHHOLD**).
+
+This has a price. An honest organisation can read "no proof" about somebody who was there. It happens
+where several organisations have different, overlapping zones for one site, and goes away when the site
+has one zone. A few organisations that share can also be misled: if the reason was yet another one's
+answers, they may believe a "no" that isn't true.
 
 ### The daily limit
 
-All of an organisation's verifiers share one limit for each phone, counted over the last 24 hours.
-A question refused for this limit doesn't use it up; one refused for any other reason does.
-
-The phone counts a question from the moment it rules on it. The server counts it from its answer,
-or from its expiry while there is none, so it never frees a question before the phone does. A
-question left to run out unanswered counts on the server only.
-
-The organisation is the one named in the registry. Renaming it there starts its limits afresh.
+All verifiers of an organisation share one allowance for each phone, over the last 24 hours. A question
+refused for this limit doesn't use it up; one refused for another reason does. The phone counts a
+question from its ruling, and the server from the answer, or from its expiry while there is none, so
+the server never frees one before the phone does.
 
 ### Refusals
 
-With `explained`, the verifier sees REFUSED and the reason. That gives nothing away: each reason
-follows from the public rules and the verifier's own questions and answers.
+With `explained`, the verifier sees REFUSED and the reason. Each reason follows from the public rules
+and the verifier's own questions and answers, so it gives nothing away.
 
-With `uniform`, the phone sends an ordinary decline instead. The verifier's dashboard and the audit
-log then say NO PROOF, and the server isn't told either. What this hides is the reason, not
-everything: a verifier can still work out from the rules which of its questions had to be refused,
-and a proof takes longer to make than a refusal. The phone's owner always sees the real ruling.
+With `uniform`, the phone sends an ordinary decline, and the server isn't told either. The verifier
+then sees "no proof" only when the question runs out, like one that no phone ever answered. That hides
+the reason, not everything: the rules are public, so a verifier can work out which of its questions
+had to be refused.
 
 ### Sending an answer
 
-The order matters, because the limits are only as good as the phone's record:
-
 1. rule on the question;
 2. make the answer;
-3. put it in the record, and save the record;
+3. write it in QueryGuard's record, and save the record;
 4. send it;
 5. mark the question as dealt with once the server has taken the answer.
 
-If the page is closed or the connection drops after step 3, the record may count an answer nobody
-received, but it never misses one that somebody did. Only one tab can run the phone, because two
-would each keep a record of their own.
+If the page closes after step 3, the record may count an answer nobody received, but it never misses
+one that somebody did. Only one tab can run the phone, because two would each keep a record.
 
-- **Answering by hand.** The owner's yes covers only the ruling they were shown. If another answer
-  has changed it since, nothing is sent and the phone shows the new one. Refusals go out by
-  themselves.
-- **A proof the server won't take** is followed by a decline, so the question doesn't hang. Both go
-  in the record.
-- **A lost batch.** If the server says it doesn't have the batch a proof came from (it was
-  restored from a backup, say), the phone forgets that batch and proves from another. Each proof
-  shows one more time the phone was in the zone, so a question gets at most three.
-- **Which batch.** A proof shows which batch it came from. Among batches the gate would treat
-  the same, with the same score, the phone picks by a secret draw. Taking the earliest would tell
-  the verifier when the phone arrived. The draw is the random salt of each batch's first reading,
-  so it comes out the same every time.
+- **Answering by hand.** The owner's yes covers only the ruling they were shown. If another answer has
+  changed it since, nothing is sent and the phone shows the new one.
+- **A lost batch.** If the server no longer has the batch behind a proof, the phone forgets it and
+  proves from another, at most three times for one question: each try shows one more time it was there.
+- **A proof the server won't take** is followed by a decline, so the question doesn't hang.
+- **Which batch.** Among batches the gate would treat the same, with the same score, the phone picks by
+  a secret draw. The earliest would tell when it arrived.
 
-### The audit log
+## 8. Answers
 
-The server keeps a log, and each entry holds the hash of the one before it:
-`queryguard/audit/v1 ⏎ number ⏎ time ⏎ type ⏎ previous hash ⏎ details`, hashed with SHA-256. An
-entry is written in the same transaction as the change it describes.
+The proof is Groth16 on BN254, 256 bytes. The circuit `circuits/geofence.circom` has 3,590 constraints
+and shows, without saying which reading it is:
+
+1. a reading `(lat, lon, t, salt)` is a leaf of the batch with this root;
+2. it is inside the area, or outside it, as asked. An area is a circle cut by up to eight straight
+   edges;
+3. `tStart ≤ t ≤ tEnd`;
+4. all of that for this question's nonce.
+
+The window in the proof is the question's (or the part's) clipped to the span the phone signed for the
+batch, so a reading hidden outside that span is useless. Whoever checks a proof works out all of its
+public numbers from the question and the registered zone, and takes none from the prover.
+
+"Outside" is proven the same way: some reading in that time was outside the zone. It isn't a proof that
+the phone was **never** inside.
+
+```
+queryguard/response/v4 ⏎ queryId ⏎ proof ⏎ zoneId ⏎ number of proofs ⏎ root and points, for each
+⏎ step-up root, or nothing ⏎ site code: root slot code salt, or nothing
+queryguard/response/v1 ⏎ queryId ⏎ decline
+queryguard/response/v1 ⏎ queryId ⏎ refuse ⏎ reason
+```
+
+| Rule, on the server | What it stops | Rejection |
+|---|---|---|
+| The question exists and is still open | Answering made-up, answered or old questions | `unknown-query`, `not-pending`, `expired` |
+| Signed by the phone that was asked | Others answering for it, or closing its question | `bad-signature` |
+| One well-formed proof for each part | Leaving out a stretch it can't prove | `invalid-proof` |
+| The zone is in the rules in force, and contains the area asked about | A proof about some other place | `unknown-zone`, `wrong-zone` |
+| Each batch is one this phone committed | Borrowing a proof from a phone that was there | `unknown-commitment`, with the batch's root |
+| It was committed before the question | Making up a batch after seeing the question | `committed-after-query` |
+| It covers some of the time asked about | Using other minutes | `window-not-covered` |
+| Each proof verifies | A proof for another question, zone or time | `invalid-proof` |
+| Only the first answer counts, even if two arrive at once | Double answers | `not-pending` |
+
+A rejected answer leaves the question open, so junk from somebody else can't close it. An accepted one
+goes on to the gate, below.
+
+## 9. How far the evidence is trusted
+
+A proof shows that a committed reading was inside the zone. It can't show that the reading was honest.
+So the phone checks its readings as it seals them and signs the counts with the batch. The server turns
+the counts into a rating, and the rating into a decision.
+
+| Check, on the phone | Counted when |
+|---|---|
+| Jump | Two readings are further apart than any road speed allows: the distance, less both fixes' accuracy, over the time between them, is above 70 m/s |
+| Glide | The position has moved more than 100 m, after allowing three times both fixes' accuracy, while the phone's motion sensor says it has lain still all along |
+| Too exact | A fix claims to be accurate to better than 1 m, which phone GPS isn't |
+| Coarse | A fix claims worse than 50 m |
+| Gap | More than 2 minutes pass between two readings |
+| Clock off | The phone's clock is more than 30 s off the server's |
+| Simulated | The reading came from the demo's simulated position. Named, not scored |
+
+The checks run on from the last batch, so a jump between two batches counts too.
+
+| Finding | Points, from 100 |
+|---|---|
+| Any jump | −100 |
+| Any glide, or any too-exact fix | −60 |
+| Coarse fixes: half of them or more, or fewer | −30, or −10 |
+| Gaps | −10 each, at most −30 |
+| Clock off | −30 |
+
+**High** is 80 or more, **Medium** 50 to 79, **Low** below 50. An answer with several proofs is as good
+as the worst batch behind them.
+
+| Rated | What the gate does | Outcome |
+|---|---|---|
+| High | PROCEED | Proved |
+| Medium | STEP-UP | Proved if the answer names a fresh batch: committed after the question, every reading taken after it, and rated High. Otherwise denied |
+| Low | DENY | Denied |
+
+- **One Low batch taints an hour either side.** If another batch of this phone, rated Low, lies within
+  an hour of a proof's time, the answer is denied whatever its own rating. Otherwise a phone could make
+  up for a jump by proving from the clean batch next to it.
+- **A denied answer keeps its proof,** so the verifier learns both things: whether the proof holds, and
+  how far its evidence can be trusted. Answering by hand, the owner is told before sending one.
+- **The points are a first guess.** [The attack lab](attack-lab.md#fake-locations) shows what they catch
+  and what they let through. Setting them properly takes recordings from real phones.
+
+## 10. Site codes
+
+Patient fakes get past every check on readings. A site can close that gap with a screen of its own, at
+`/site`, that shows a QR code, a new one every 30 seconds:
+
+```
+code    = signature over  queryguard/site/v1 ⏎ zoneId ⏎ slot        (slot = time / 30 s)
+witness = SHA-256 of      queryguard/witness/v1 ⏎ zoneId ⏎ slot ⏎ code ⏎ salt
+```
+
+The admin links the screen to a zone by comparing fingerprints, which puts its key in the rules. From
+then on, "inside this zone" counts only with a code scanned there.
+
+1. The phone scans the code, checks it against the rules, and seals it: the next batch's commitment
+   carries the witness. Every other batch carries a random one, so the server can't tell which hold a
+   code.
+2. The batch has to reach the server within 180 seconds of the start of the code's half minute.
+3. An answer about that zone opens the witness: it names the batch, the slot, the code and the salt.
+   The code has to be from the time asked about, and its batch from before the question.
+
+Without a code the answer is denied. Nobody can look a code up afterwards, or bring one along later.
+What it can't stop is a friend at the site who passes the code on at once.
+
+## 11. Headcounts
+
+"At least how many phones were in this zone, in that time?", without learning which ones.
+
+1. A phone whose owner agrees makes a secret number, and signs its hash, the **member number**:
+   `queryguard/member/v1 ⏎ deviceId ⏎ member|none ⏎ time`.
+2. The verifier signs a headcount: a registered zone, a time that is over, a purpose, and how long it
+   stays open. `queryguard/headcount/v1 ⏎ verifierId ⏎ area ⏎ purpose ⏎ tStart ⏎ tEnd ⏎ issuedAt ⏎
+   closesAt`. Its id is the first 31 bytes of the text's SHA-256.
+3. The server lists every batch that could count, as `Poseidon(member, root)`: rated High, reaching
+   into that time, and not within an hour of a Low one.
+4. Each phone waits for a random moment before the headcount closes, and fetches the list whether or
+   not it was there. If it was, it sends a proof (`circuits/headcount.circom`, 7,912 constraints) that
+   one entry on the list is its own and holds a reading in that zone and time. It sends no name, key or
+   signature.
+5. With the proof goes a **mark**, `Poseidon(secret, headcount id)`. It is the same however often one
+   phone proves, so a phone counts once, and different in every headcount, so nobody can tell that two
+   marks are the same phone's.
+
+| Rule | What it stops | Rejection |
+|---|---|---|
+| The time is over, 5 minutes to 24 hours long, and the headcount is open for 1 to 60 minutes | Watching people arrive | `bad-window`, `stale-question` |
+| Approval, signature, purpose and the owner's permission, as for a question | As for a question | As for a question |
+| The area is a registered zone without a site key | Counting in a small circle; counting without the codes a site asks for | `unknown-zone`, `needs-code` |
+| At least 7 phones could be counted | A number that points at somebody | `too-few-phones` |
+| At most 32,768 batches, 2,000 from one phone | One phone filling the list | `too-many-batches` |
+| The organisation's daily limit, counted apart from its questions | Comparing many headcounts to see who came and went | `over-budget` |
+
+A number below 5 is shown only as "too few". The number shown also stays 2 short of all the phones that
+could count, because "everybody" says something about each of them. When a headcount closes, the
+server deletes the list, and the marks beyond the number it shows. A phone sends nothing if the list
+has too few entries of others to hide among.
+
+## 12. The signed log
+
+The server writes down what happens, and each entry holds the hash of the one before it:
+`queryguard/audit/v1 ⏎ number ⏎ time ⏎ type ⏎ previous hash ⏎ details`. An entry is written in the same
+transaction as the change it describes.
 
 | Entry | What it holds |
 |---|---|
-| `authorizer` | The new authorizer's public key |
+| `authorizer` | The new admin's key |
 | `registry` | The edition's number, how many zones and verifiers it has, and its signature |
-| `consent` | The phone, the verifier, the yes or no with its time and signature, and any open questions a no closed |
-| `question` | The question's id, the verifier, the phone, the circle and the times |
-| `refusal` | The same, for a question the server didn't pass on, and why: `not-allowed` or `over-budget` |
-| `answer` | The question's id, the outcome, the zone it is about, the reason for a refusal, and the rating and root behind a proof |
+| `consent` | The verifier, the yes or no, a hash of its signature, and the questions a no closed |
+| `batches` | How many batches came in since the last such entry, and the root of a hash tree over them |
+| `question`, `headcount` | Who asked, for what, about which area and time |
+| `answer`, `counted` | How it ended |
+| `refusal` | A question the server didn't pass on, and why |
+| `erasure` | That a phone was erased, and how much went |
 
-It never holds a phone's coordinates. It doesn't list batches, accounts, tokens, questions without
-a valid signature from an approved verifier, or questions that ran out unanswered.
+A phone appears only as a salted hash. Its id and the salt are kept beside the entry, and are forgotten
+after a year or when the phone is erased. What is left can't be matched to it any more, and the hashes
+still hold.
 
-**Verify chain** in the console works out every hash again. A server could still rewrite the end
-of the log and make the hashes fit, so the console also remembers the last entry it saw: the log
-has to contain that entry. A verifier sees the entries about its own questions and permissions,
-which aren't enough to check the chain.
+**Signed heads.** Over the entries the server builds a Merkle tree, as Certificate Transparency does
+(RFC 9162). At most once a minute, when somebody asks, it signs how far the log has come:
+`queryguard/log-head/v1 ⏎ size ⏎ root ⏎ time`, with the key named in the admin's rules. With a head and
+a few hashes, a phone, a verifier, or anybody with a receipt can check that an entry is in the log word
+for word, and that the log only grew since they last looked. If it didn't, they hold two heads that
+can't both be true, both signed by the server.
 
-## Integrity checks and the assurance gate (phase 4)
+**What came first.** Just before every other entry, the batches that came in since are put on record.
+So "this batch was there before the question" is the order of two entries, not the server's word. The
+server names a question's entry when it takes the question, and that entry's hash covers everything
+before it.
 
-A proof shows that a committed reading was inside the zone. It can't show that the reading
-was honest. So the phone checks each batch's readings as it seals them and signs the counts
-with the batch; the server turns the counts into a rating, and the rating into a decision.
-Only counts leave the phone, never readings.
+**What it can't show** is that the server wrote down everything it should have, or that it shows
+everybody the same log. Two people find that out by comparing heads. The `batches` counts and the log's
+size also show roughly how busy the server is.
 
-### The checks, on the phone
+## 13. The verifier's own check, and receipts
 
-| Check | Counted when | Constant |
-|---|---|---|
-| Jump | Two readings are further apart than any road speed allows: the distance, less both fixes' accuracy, over the time between them, is above 70 m/s. Two readings in the same second at different places count too | `maxSpeed` 70 m/s |
-| Coarse fix | The fix claims an accuracy worse than 50 m | `coarseMetres` 50 m |
-| Too exact | The fix claims an accuracy better than 1 m, which phone GPS doesn't give | `preciseMetres` 1 m |
-| Gap | More than 2 minutes pass between two readings | `maxGap` 120 s |
-| Simulated | The reading came from the demo's simulated mode | none |
-| Clock off | The phone's clock was more than 30 s off the server's when the batch was sealed | `maxClockSkew` 30 s |
-
-The readings are checked in time order, starting from the previous batch's last reading, so
-a jump between two batches is still caught. A fix whose accuracy isn't a usable number is
-treated as a fix with no accuracy.
-
-The counts are part of what the phone signs:
-`queryguard/commitment/v2 ⏎ deviceId ⏎ root ⏎ tFrom ⏎ tTo ⏎ counts`, where ⏎ is a line
-break and the counts read
-`readings=N simulated=N jumps=N coarse=N too-precise=N gaps=N clock-off=0|1`. Changing any
-count breaks the signature.
-
-### The rating
-
-The score starts at 100:
-
-| Finding | Score |
-|---|---|
-| Any jump | −100 |
-| Any too-exact fix | −60 |
-| Coarse fixes, half the readings or more | −30 |
-| Coarse fixes, fewer than half | −10 |
-| Gaps | −10 each, at most −30 |
-| Clock off | −30 |
-| Simulated readings | named, not scored |
-
-The score never goes below 0. **HIGH** is 80 or more, **MEDIUM** 50 to 79, **LOW** below 50.
-These weights are a first guess. Report section 6.4 asks for weights and thresholds tuned on
-collected traces and attack runs. [The attack lab](attack-lab.md#fake-locations) shows what they
-catch and what they let through, but on simulated fixes. The tuning waits for recordings from phones
-that say how accurate each fix was; the public GeoLife traces don't.
-
-### The gate, on the server
-
-| The proof's batch is rated | Gate | Outcome |
-|---|---|---|
-| HIGH | PROCEED | PROVED |
-| MEDIUM | STEP-UP | PROVED if the answer names a fresh batch that passes the step-up rules; otherwise DENIED |
-| LOW | DENY | DENIED |
-
-**Step-up.** The fresh batch must:
-- be one the server holds for this phone, numbered after the question;
-- start at or after the moment the question was asked, so every reading in it is new;
-- be rated HIGH.
-
-A step-up that names anything else counts as no step-up, so a MEDIUM proof is DENIED; the
-answer isn't refused. A HIGH proof needs no step-up, and one named anyway is ignored.
-The proof's signed text names the step-up, so nobody else can add or swap it:
-`queryguard/response/v3 ⏎ queryId ⏎ proof ⏎ zoneId ⏎ root ⏎ proof points ⏎ step-up root, or
-nothing`.
-
-**One LOW batch taints the hour around it.** If another batch of this phone, rated LOW, lies
-within an hour of the proof's effective window, on either side, the answer is DENIED whatever
-its own rating. This is the session latch from report section 6.4: a phone can't make up for
-a jump by proving from the clean batch next to it. The gate decides once, when the answer
-arrives, from the batches the server holds then; a LOW batch that arrives later doesn't
-change an earlier result.
-
-**A denied answer keeps its proof.** A DENIED result still carries the proof, its public
-inputs, the assurance and the evidence. The phone works out what the gate will make of a
-proof before its owner answers by hand, and declining sends no proof instead. With
-automatic answers on, the phone sends the proof anyway.
-
-**What the verifier is told.** The assurance in each result holds the score, level, findings
-and gate, and two references, each a root, a span and a level:
-- `stepUp`: the fresh batch behind a step-up, if the server counted one;
-- `taintedBy`: the LOW batch that denied the answer, if any.
-
-The evidence carries the phone's signed commitments for both.
-
-### Numbers
-
-Batches and questions take their numbers from one counter. The receipt for an accepted batch
-gives its number, and the phone's inbox gives each question's. The phone answers only from
-batches numbered before the question, which is the server's `committed-after-query` rule
-exactly. So the server never refuses its proof as `committed-after-query`, and a batch it
-seals during a step-up is never taken for the proof's own.
-
-## Rules the server enforces
-
-The rules for publishing an edition are under "The rules: one signed registry" above.
-
-### When a batch is committed
-
-| Rule | What it stops | Rejection |
-|---|---|---|
-| Signed with the key of a registered phone | Forged batches; one phone posing as another | `unknown-device`, `bad-signature` |
-| The integrity counts are possible: whole numbers, 1 to 1,024 readings, no count above the number of readings, a true or false clock flag | Counts no phone's checks could produce | `bad-integrity` |
-| Times are whole seconds and `tFrom ≤ tTo` | Malformed spans that would break the ordering rule | `bad-span` |
-| The batch covers at most 1 hour | Backfilling, e.g. one batch claiming to cover yesterday | `span-too-long` |
-| The last reading is at most 60 s in the future | Committing "predicted" readings ahead of time | `from-the-future` |
-| The batch arrives within 10 min of its last reading | Writing history later, once you know what will be asked | `committed-too-late` |
-| The batch starts after the phone's previous batch ended | Keeping two histories for the same minutes and picking one later | `overlaps-earlier-batch` |
-| A root is accepted once per phone | Sending the same batch again under a later span | `duplicate-root` |
-
-**The same batch sent again** gets the same receipt, with the same number, however late it
-comes. A phone that never got the first receipt then keeps a batch the server has. "The same"
-means the whole signed text; if anything in it changed, the rules above apply.
-
-**After a long pause.** If more than an hour has passed since the first reading in the open batch
-(the computer slept, say), the phone seals what it has before it records the next reading. Added
-to the old batch, the new reading would make it too long, and the server would refuse them both.
-
-### Who may ask
-
-A verifier needs three things: an account to sign in with, a key the authorizer has approved, and
-the phone owner's permission.
-
-**The account** is made in the console, or on the server:
-
-```powershell
-npm run verifier -- add <id> "<name>" "<organisation>"
-```
-
-- **Id:** 3–40 characters, made of lowercase letters, digits and inner dashes.
-- **Organisation:** whose daily limit the verifier shares. Without one, the verifier's name is
-  used. A name that differs from an existing one only in spaces or capitals becomes that one.
-- **Token:** `qgv_` followed by 32 random bytes in base64url. It is shown once. The console, or
-  `npm run verifier -- token <id>`, replaces it, and the old one stops working at once.
-- **What's stored:** only the token's SHA-256.
-- **Signing in:** the dashboard sends the token as `Authorization: Bearer <token>`.
-
-**The key** is covered under "Approving a verifier" above.
-
-**The permission** is signed by the phone at each change. The signed text is
-`queryguard/consent/v1 ⏎ deviceId ⏎ verifierId ⏎ grant|revoke ⏎ time`.
-
-| Rule | What it stops | Rejection |
-|---|---|---|
-| Signed by the registered phone it's about | Someone letting a verifier ask about a phone that isn't theirs | `unknown-device`, `bad-signature` |
-| Names an existing verifier | Permissions for accounts that don't exist | `unknown-verifier` |
-| Signed within 5 minutes of the server's clock | A signed message kept and used much later | `stale-consent` |
-| Signed after the phone's last change for that verifier | Replaying an old "yes" to undo a later "no" | `stale-consent` |
-| A "no" closes that verifier's open questions to the phone as NO PROOF | Answers to questions after permission was withdrawn | — |
-| A verifier lists only the phones that currently allow it | Seeing phones that said no | — |
-
-The phone goes by its own record of who may ask, not the server's. Where the two differ, it tells
-the server again.
-
-### When a verifier asks
-
-The verifier signs the whole question:
-`queryguard/question/v1 ⏎ verifierId ⏎ deviceId ⏎ latitude ⏎ longitude ⏎ radius ⏎ tStart ⏎ tEnd ⏎
-nonce ⏎ issuedAt ⏎ expiresAt`. The circle's three numbers are written as the circuit's own whole
-numbers, so everyone writes the same text. The question's id is the first 16 bytes of the text's
-SHA-256. The phone signs its answer over that id, so an answer can't be moved to a question that
-says something else.
-
-| Rule | What it stops | Rejection |
-|---|---|---|
-| The times asked about are whole seconds, and don't end before they start | Questions no batch could answer | `bad-window` (HTTP 400) |
-| The nonce is below 2²⁴⁸ | A number the circuit can't hold | `bad-nonce` (HTTP 400) |
-| There are rules in force | Questions no phone would answer | `no-rules` |
-| The verifier is approved in them, and the approval hasn't run out | Asking with only an account | `not-approved` (HTTP 403) |
-| The approved key signed exactly this question | A stolen token; a question changed on the way | `bad-signature` |
-| It was signed within the last minute, and stays open at most 10 minutes | A signed question kept and used later | `stale-question` |
-| It hasn't been asked before | The same question sent twice | `repeated` |
-| The phone currently lets this verifier ask | Questions its owner never agreed to | `not-allowed` (HTTP 403) |
-| The organisation has asked this phone fewer questions than the limit in the last 24 hours | Asking until the answers add up | `over-budget` |
-
-An unknown phone gets the same `not-allowed` as a phone that said no, so a verifier can't find out
-which phones exist. The last two rejections go in the audit log.
-
-### Reading the inbox
-
-The phone reads its questions with:
-
-```
-GET /api/devices/<deviceId>/inbox
-x-qg-time: <now, in Unix seconds>
-x-qg-signature: <signature>
-```
-
-The signature is over `queryguard/inbox/v1 ⏎ deviceId ⏎ time`, and is accepted only within
-60 s of the server's clock. The answer lists the phone's open questions, each with its
-number, its current permissions, and the number of the edition in force, so the phone knows when
-to fetch a new one. Anyone else gets 401: a question reveals which zone a verifier is interested
-in, so only the phone may read it.
-
-### When a phone answers
-
-| Rule | What it stops | Rejection |
-|---|---|---|
-| The question exists and is still open | Answering made-up, already answered or stale questions | `unknown-query`, `not-pending`, `expired` |
-| The answer is signed by the phone that was asked | Others answering, declining or refusing for it, which would close the question | `bad-signature` |
-| The zone it names is in the edition in force | An answer about a place nobody registered | `unknown-zone` |
-| That zone contains the circle asked about | A proof about some other place | `wrong-zone` |
-| The batch is one this phone committed | Borrowing a proof from a phone that really was on site | `unknown-commitment` |
-| The batch was committed before the question | Making up a batch after seeing the question | `committed-after-query` |
-| The question's window overlaps the batch's signed span | Using a batch from other minutes | `window-not-covered` |
-| The server builds the proof's public inputs itself: root, nonce, the named zone and the effective window | Reusing a proof for another question or a wider zone; using a hidden reading outside the signed span | `invalid-proof` |
-| Only the first valid answer counts, even if two arrive at once | Double answers | `not-pending` |
-| The gate decides from the counts the phone signed: PROVED or DENIED | Trusting a proof whose evidence the phone's own checks flagged | — (DENIED) |
-| A step-up counts only if it names a fresh batch of this phone's, numbered after the question, started after it was asked, rated HIGH | Passing off an old batch, or another phone's, as the fresh fix | — (DENIED) |
-| Another batch of this phone, rated LOW, within an hour of the proof's time denies it | Making up for a jump with the clean batch next to it | — (DENIED) |
-
-A rejected answer leaves the question open, so junk sent by someone else can't close it. A
-denied answer closes the question, like a proved one.
-
-The texts for an answer without a proof are `queryguard/response/v1 ⏎ queryId ⏎ decline` and
-`queryguard/response/v1 ⏎ queryId ⏎ refuse ⏎ reason`.
-
-### What the admin does
-
-Every request to the admin routes is signed with the authorizer's key, in the same two headers as
-an inbox read. The signature is over `queryguard/admin/v1 ⏎ method and address ⏎ time ⏎ body, or
-nothing`, and is accepted only within 60 s of the server's clock. Anyone else gets 401. Publishing
-an edition isn't signed twice: the edition's own signature is the one that counts.
-
-## The verifier's own check
-
-A result with a proof, proved or denied, carries the zone it was answered for, the proof, its
-public inputs, the **assurance**, and **evidence**: the phone's public key and the commitments it
-signed for the proof's root, for the step-up batch and for the batch that tainted the answer. The
-dashboard runs `checkAnswer` from `check.ts` in the browser; `test/check.test.ts` runs the same
-function. It checks, in order:
+The dashboard doesn't take the server's word for an answer. `checkAnswer` in `check.ts` runs in the
+browser, and checks, in order:
 
 1. This verifier signed this question, word for word, with the key in this browser.
-2. The nonce is this question's.
-3. The proof's five zone numbers are those of the zone the answer gives.
-4. That zone contains the circle asked about.
-5. The proof's time lies inside the question's window, and its start isn't after its end.
-6. The public key hashes to the phone's id, and the commitment names that phone.
-7. The commitment's root is the proof's root, and the phone's signature on it verifies.
-8. The proof's time lies inside the batch's signed span.
-9. The Groth16 proof verifies against the circuit's verification key.
-10. The rating (score, level, findings and gate) is what the phone's signed counts give.
-11. A step-up is a batch this phone signed, with the root, span and rating the assurance
-    gives.
-12. A batch blamed for a denial is one this phone signed, rated LOW, within an hour of the
-    proof's time.
-13. The outcome is the one the gate's rules give for all of that. A server can't pass off a
-    denied answer as proved, or deny an accepted one.
+2. There is one proof for each part of it.
+3. The zone is in the edition the answer names, which the admin signed, and contains the area asked
+   about.
+4. The public key gives this phone's id.
+5. For each part: the batch is one this phone signed and covers some of that part's time, and the proof
+   verifies against numbers worked out here.
+6. The rating (score, level, findings, gate) is what the phone's own signed counts give for the worst
+   batch.
+7. A step-up is a batch this phone signed, as described. A batch blamed for a denial is one too, is
+   rated Low, and lies within an hour of a proof's time.
+8. A site code is mentioned exactly if the zone needs one, and is genuine, from that time, and sealed by
+   this phone.
+9. The outcome is the one the gate's rules give for all of that. A server can't pass off a denied answer
+   as proved, or deny an accepted one.
 
-So a server can't answer for a phone. It could make up readings inside the zone and a
-valid proof from them, but it can't sign that batch as the phone. A test does exactly this
-and the check refuses it.
+Once the server has signed that far, `checkLogged` in `log.ts` checks the rest: the question and its
+ending are on record, the batches were there before the question, and a step-up's came after it and
+before the answer.
 
-A proof is about numbers, so the server sends the zone's numbers and no name. The dashboard takes
-the name from the edition it checked. If no zone there is that circle any more, it shows the
-numbers.
+A **headcount** is checked the same way: signed by this verifier, in a zone from the rules, with as many
+different marks as the number says, each with a proof that verifies.
 
-Five things stay the server's word:
-- **Arrival order.** That the proof's batch reached the server before the question was
-  asked, and a step-up's after it. Only the server sees the order things arrive in.
-- **Nothing left out.** That no other batch rated LOW lies within an hour of the proof. A
-  server could leave one out and turn a denial into a proof.
-- **An answer without a proof.** "No proof" and "refused" can't be checked: a server can always
-  hold an answer back.
-- **Who the authorizer is.** The dashboard checks an edition's signature against the key the
-  server gives, and shows that key's fingerprint. Compare it with the console's.
-- **Whose phone it is.** Which person a phone id belongs to. The phone app shows its id; the
-  verifier should get it from the phone's owner.
+**Receipts.** `Save a receipt` puts all of this in one file: the question, the answer, the edition, and
+the log's part. `/check` and `npm run check -- <file>` check it again without the dashboard or the
+account. A receipt convinces anybody who trusts the admin's key, so it should be kept as carefully as
+any other record about a person.
 
-And one thing nobody checks yet: whether the counts are true. See "Not covered yet".
+**What stays the server's word:** when a site code's batch arrived, that no other Low batch lies near a
+proof, that no site code came, and the list behind a headcount. An answer without a proof can't be
+checked at all: a server can always hold one back. And which person a phone belongs to is for its owner
+to say. The phone shows its id.
 
-## Checked by breaking them
+## 14. What the phone's owner can do
 
-We weakened the code one rule at a time and confirmed that a test then fails. Every change that
-makes a difference was caught. The lists for phases 2 to 4 were run again on the code as phase 5
-left it, and every change in them was caught too.
+- **Allow and stop** each verifier, and answer by hand instead of automatically.
+- **Private places.** A circle of 250 m around where the phone is, moved 40 to 150 m aside so that the
+  circle wouldn't give away the spot. Readings there are recorded and sealed like any other, but never
+  used for an answer or a headcount. The verifier sees "no proof".
+- **Quiet hours.** The same for a time of day.
+- **Pause.** Records nothing. That leaves a gap, which does show.
+- **See what left the phone,** message by message, and what the server's log says about it. The phone
+  checks the log against its own record: a question it was asked has to be in there.
+- **Take a copy** of everything the server has about the phone, and **erase** it. Erasing ends all
+  permissions, deletes the batches, and closes the phone's account for good. Answers that verifiers
+  already have are kept until their year is over, and the page says how many.
+- **Read how the location is used,** in English, Hindi or Marathi.
 
-**Server (phase 2), five rules:**
-- one history per phone;
-- committed before the question;
-- the clipped window;
-- only one answer counts;
-- the batch belongs to the phone that was asked.
+These requests are signed as `queryguard/own/v1 ⏎ log|data|erase ⏎ deviceId ⏎ time`.
 
-**Who may ask and the inbox (phase 3), eleven rules:**
-- the permission's signature;
-- the verifier must exist;
-- the permission's age;
-- an old "yes" can't undo a "no";
-- a "no" closes open questions;
-- asking needs a permission;
-- asking needs a current "yes", not just any permission;
-- the inbox signature;
-- the inbox signature's age;
-- the phone list shows only current permissions;
-- a token's stored hash doesn't work as a token.
+| What | Kept for |
+|---|---|
+| A phone's sealed batches | 2 days. A phone answers from its last 24 hours |
+| Questions, answers and what they rest on, closed headcounts, and which phone a log entry is about | 1 year |
+| Readings | On the phone only, for 24 hours |
 
-**HTTP (phase 3), five rules:**
-- another verifier's question stays hidden;
-- only the three circuit files are served from the build folder;
-- an inbox refusal is a 401, not an empty 200;
-- a token only counts after `Bearer `;
-- unknown fields are refused.
-
-**The verifier's check of the proof (phase 3), twenty-one variants:**
-- steps 2, 3, 5, 6, 8 and 9 deleted outright;
-- step 7's two checks deleted one at a time;
-- each of the zone's five numbers on its own;
-- the question window's start, end and order, each on its own;
-- the batch span's start and end, each on its own;
-- hashing the key to the phone's id;
-- refusing an answer with no proof, and refusing a malformed one.
-
-**The integrity checks (phase 4), thirty-three variants:**
-- each check left out: jumps, same-second jumps, the accuracy allowance, the step from the
-  previous batch, time order, coarse and too-exact fixes, simulated readings, gaps, the
-  clock flag, and trusting an unusable accuracy;
-- the coarse and gap limits made to count fixes exactly at the limit;
-- each penalty left out, simulated readings not named, coarse fixes always cheap, gaps
-  uncapped, the score not clamped, each level threshold lowered;
-- MEDIUM proceeding, each step-up rule, each side of the taint, the decision ignoring a taint
-  or letting a failed step-up through;
-- the signed line dropping a count, and each of the three limits on well-formed counts.
-
-**The gate on the server (phase 4), twenty rules:**
-- counts not checked on commit; the step-up left out of the signed text;
-- the gate ignored, or not taken from the rating;
-- the taint: on one side only, from the proof's own batch, from a MEDIUM batch, not recorded,
-  its search bounds swapped, touching spans not counted, batches found newest first;
-- a step-up sent before the question accepted; references always rated HIGH;
-- a denied answer without its evidence, missing step-up or taint evidence, the outcome hidden
-  on close, the assurance or the counts not stored.
-
-**The verifier's check of the gate, and the HTTP schemas (phase 4), twenty-one variants:**
-- an answer with no assurance passing;
-- the score, level, findings and gate, each not compared;
-- the step-up not checked; references not checked for the phone's signature, or for their
-  root, start, end or rating, each on its own; the question's time ignored;
-- a blamed batch of any rating, not checked, or at any distance;
-- the outcome not checked;
-- the schemas letting through fractional counts, oversized batches, empty batches, a clock
-  flag of any type, or a step-up that isn't a decimal string.
-
-**Numbers (phase 4), eight lines:** the phone's check of a batch's number against the
-question's; saving the number with the batch; leaving the step-up batch out; the number in
-the receipt, in the inbox and in the store; and the number's trip through JSON, both ways.
-
-**QueryGuard, the rules and the audit log (phase 5), 367 variants.** Two of them weren't caught,
-because they change nothing: one adds zones that touch nothing to a measurement, and the other is
-already stopped by the request's schema.
-
-| Area | Variants | What was weakened |
-|---|---|---|
-| The registry | 73 | each field left out of the signed text; each rule for the limits, zones, verifiers, names and keys; which zones cover a circle, and in what order; when an approval runs out; how the 24 hours are counted |
-| The console's draft | 30 | what a new edition starts from, its number, the list of changes, the id made from a zone's name, moving the zones to a new grid |
-| QueryGuard's ruling | 48 | each check on a question left out or moved; which zone is picked; what counts against the daily limit; whose record an answer lands in; what a change of authorizer ends and what it keeps |
-| The overlap limit | 17 | forgetting earlier answers; putting together only all of them at once; what counts as narrowing; how finely the area is measured |
-| Circles | 7 | when one circle contains another, and when two are the same |
-| Sending an answer | 27 | the order of proving, saving and sending; the owner's say; the step-up; the retry after a lost batch, and its limit |
-| The phone's batches | 14 | which batch a proof comes from and which zone it is made for; forgetting a batch; sealing before a late reading |
-| Signed texts | 27 | each field left out of a question, a proof, a refusal or an admin request; a question's id and number |
-| The server's rules | 45 | setup codes, the authorizer, accounts and keys; each rule for asking; answers for a wider zone; a batch sent again; what a verifier is told |
-| The database | 48 | counting questions; using a setup code once; the order of editions; permissions; what the audit log records, and who may read it |
-| The audit chain | 11 | each field left out of the hash; each link not checked; a log rewritten or cut short |
-| HTTP | 16 | each admin route left open; the status codes; the limits on a request's size and fields |
-| The verifier's check | 4 | its own signature, and the zone |
-
-## HTTP API
+## 15. HTTP
 
 | Method and path | Who calls it | What it does |
 |---|---|---|
-| `GET /api/health` | anyone | The server's clock. A phone uses it to spot a wrong clock; the dashboard and the console sign with it |
-| `GET /api/registry` | anyone | The authorizer's public key and the edition in force. After a change of authorizer, also the last edition of the one before (`superseded`), until the new one publishes |
-| `POST /api/registry` | the authorizer, by its signature on the edition | Publishes an edition: at most 1 MB, 2000 zones and 1000 verifiers |
-| `GET /circuit/geofence.wasm`, `geofence.zkey`, `verification_key.json` | anyone | The files the phone proves with and the dashboard verifies with |
-| `POST /api/devices` | phone | Registers a public key. Repeating it is harmless |
-| `POST /api/consents` | phone | A signed "yes" or "no" for a verifier |
-| `POST /api/commitments` | phone | A signed batch with its integrity counts. The reply is `{ ok: true, seq }`: the batch's number |
-| `GET /api/devices/:deviceId/inbox` | phone, signed headers | Open questions, each with its number (`seq`), current permissions, and the number of the edition in force |
-| `POST /api/responses` | phone | A signed proof naming its zone (`zoneId`) and optionally a step-up batch (`stepUp`, a root as a decimal string); a signed decline; or a signed refusal with its reason. The reply's `state` is `proved`, `denied`, `refused` or `no-proof` |
-| `GET /api/me` | verifier | Its account, with the last key sent in for it |
-| `POST /api/me/key` | verifier | Sends in the key its dashboard signs with, for the authorizer to approve |
-| `GET /api/me/audit` | verifier | The audit log's entries about it, newest first, at most 200 |
-| `GET /api/devices` | verifier | The phones that currently allow it, and how much of its organisation's daily limit for each is used |
-| `POST /api/queries` | verifier | Asks a signed question. The circle is a centre in degrees and a radius of 10–5000 m |
-| `GET /api/queries` | verifier | Its questions, newest first, at most 200, each with its state, the zone it was answered for, the assurance and the evidence |
-| `GET /api/queries/:queryId` | verifier | One of its questions. Another verifier's reads as not found |
-| `POST /api/admin/claim` | whoever has a setup code | Makes a key the authorizer's |
-| `GET /api/admin/verifiers` | authorizer, signed headers | The verifier accounts, with their keys |
-| `POST /api/admin/verifiers` | authorizer, signed headers | Adds an account. The reply holds its token |
-| `POST /api/admin/verifiers/:verifierId/token` | authorizer, signed headers | Replaces an account's token |
-| `GET /api/admin/audit?after=N` | authorizer, signed headers | The audit log from after entry N, at most 1,000 entries at a time |
+| `GET /api/health` | anyone | The server's clock |
+| `GET /api/registry`, `GET /api/registry/:version` | anyone | The edition in force, or an earlier one, and who signed it |
+| `POST /api/registry` | the admin, by the edition's own signature | Publishes an edition |
+| `GET /api/log?since=` | anyone | The log's latest head, and that it continues the one of that size |
+| `GET /circuit/:file` | anyone | `geofence` and `headcount`, each as `.wasm`, `.zkey` and `_vkey.json` |
+| `POST /api/sites` | a site screen | Says that it is there. It counts for nothing until the admin links it |
+| `POST /api/devices` | phone | Registers a key |
+| `POST /api/consents` | phone | A signed yes or no for a verifier |
+| `POST /api/members` | phone | The number it is counted by, or none |
+| `POST /api/commitments` | phone | A signed batch. The reply holds its number |
+| `GET /api/devices/:id/inbox` | phone, signed | Open questions and headcounts, its permissions, the edition's number |
+| `POST /api/responses` | phone | A signed answer. The reply says how it closed the question |
+| `GET /api/devices/:id/log?since=`, `GET /api/devices/:id/data`, `POST /api/devices/:id/erase` | phone, signed | What the log says about it; everything the server has; erase it |
+| `GET /api/headcounts/:id/entries`, `POST /api/headcounts/:id/marks` | a phone, without saying which | The list; one phone's mark and proof |
+| `GET /api/me`, `POST /api/me/key` | verifier | Its account; the key its dashboard signs with |
+| `GET /api/me/audit?since=` | verifier | The log's entries about it |
+| `GET /api/devices` | verifier | The phones that let it ask, and how many questions are left for each |
+| `POST /api/queries`, `GET /api/queries`, `GET /api/queries/:id` | verifier | Ask; its questions with their answers |
+| `GET /api/queries/:id/log` | verifier | The log's part in one answer |
+| `POST /api/headcounts`, `GET /api/headcounts`, `GET /api/headcounts/:id` | verifier | The same for headcounts |
+| `GET /api/admin/setup`, `POST /api/admin/claim` | whoever wants to be the admin | Whether it takes a setup code; becoming the admin |
+| `GET /api/admin/verifiers`, `POST /api/admin/verifiers`, `POST /api/admin/verifiers/:id/token` | admin, signed | The accounts; a new one; a new token for one |
+| `GET /api/admin/sites` | admin, signed | The site screens heard from in the last hour |
+| `GET /api/admin/audit?after=` | admin, signed | The whole log, 1,000 entries at a time |
+| `GET /api/door`, `POST /api/door` | a page on the server's own computer | The door for phones, below |
 
-A batch's counts must be whole numbers from 0 to 1,024 (`readings` from 1) and a true or
-false `clockOff`; anything else is a 400. Counts that are well-formed but impossible, such as
-more jumps than readings, are a 409 `bad-integrity`.
+- **A verifier** sends its token as `Authorization: Bearer <token>`.
+- **A phone and the admin** send `x-qg-time` and `x-qg-signature`. The admin's covers
+  `queryguard/admin/v1 ⏎ method and address ⏎ time ⏎ body`. Both work for a minute.
+- **Status codes:** 400 malformed, 401 not signed in or no fresh signature, 403 not approved or not
+  allowed, 404 not found (another verifier's question reads the same), 409 refused by a rule, whose name
+  is in `reason`, 410 for a phone that was erased.
+- **Input** is checked against a schema. Nothing is converted, and unknown fields are refused. A request
+  is at most 64 KB, an edition 1 MB with at most 2,000 zones and 1,000 verifiers. Big numbers travel as
+  decimal strings.
+- **Every answer** says `nosniff`, `no-referrer` and `X-Frame-Options: DENY`. A page also gets a
+  Content-Security-Policy: it runs only this server's scripts, sends nothing anywhere else, and loads
+  nothing from elsewhere but map pictures.
+- **Any other address** gets the app's page.
 
-| Status | Meaning |
-|---|---|
-| 400 | Malformed: too large, or it doesn't match its schema, or a question's times or nonce can't be right, or an account's id is taken. Nothing is converted on the way in, and unknown fields are refused |
-| 401 | Missing or wrong token, or a signature on an inbox read or an admin request that doesn't check out |
-| 403 | The authorizer hasn't approved this verifier, or the phone doesn't let it ask |
-| 404 | Not found, including another verifier's question |
-| 409 | A protocol rule refused it. `reason` names the rule, as in the tables above |
+### The door for phones
 
-Big integers (zone numbers, nonces) travel as decimal strings. Request bodies are limited to
-64 KB, an edition to 1 MB. Every response says `nosniff`, `no-referrer` and
-`X-Frame-Options: DENY`.
+A browser gives a page GPS, the camera and keys only over HTTPS or on `localhost`. So for phones on the
+same network the server can open a second address over HTTPS, with a certificate it makes itself for
+this computer's addresses (396 days, renewed 30 days before it ends). It is shut until somebody opens it
+on `/connect`, on this computer. Whoever comes in by it can't become the admin without a code, and can't
+work the door. A page counts as "on this computer" only if both the connection and the address it asked
+for are local, so a website can't reach in through a name that points here.
 
-## Storage
+## 16. Storage
 
-The server keeps everything in one SQLite file, through Node's built-in `node:sqlite`, so
-there's nothing to install. `QG_DB` picks the file.
+Everything is in one SQLite file, through Node's own `node:sqlite`. Each rule that must hold when
+requests arrive at the same moment is checked and applied in one transaction, together with its entry
+in the log: a batch's order, a permission and the questions it closes, a question and the daily limit,
+the first answer, a setup code, an edition's number.
 
-Each rule that must hold even when requests arrive at the same moment is checked and
-applied in one step, together with its entry in the audit log:
-- a batch's ordering check, and storing it;
-- a permission change, and closing the open questions it affects;
-- checking a question against the permission and the daily limit, and storing it;
-- closing a question, with one conditional update, so only the first answer counts;
-- using up a setup code, and changing the authorizer;
-- checking an edition's number, and storing it.
+The schema has a version, now 6. Files of versions 4 and 5 are brought up to date in place. Older ones
+are set aside as `<name> (version N).db`, and an empty one is started. Everything goes through the
+`Store` interface, so moving to PostgreSQL wouldn't touch the rules.
 
-Batches and questions share one sequence number, so "committed before the question" is
-exact. The schema has a version number, and a database file from a different version is
-refused rather than silently reused. Phase 5 is schema version 3, so a phase 4 file is refused:
-move it aside and start a new one. Everything goes through the `Store` interface, so moving to
-PostgreSQL later doesn't touch the rules.
+The server never receives a phone's coordinates. A test runs a full question and answer, then searches
+every table for them.
 
-The server stores:
-- the authorizer's public key, and the hash of the latest setup code;
-- every edition of the rules;
-- device public keys;
-- verifier accounts, with token hashes only, and the last key each dashboard sent in;
-- each phone's current permission per verifier, with the phone's signature;
-- signed roots with their time spans and integrity counts;
-- questions (circle, window, nonce), with the verifier's signature;
-- results with their proofs and assurance;
-- the audit log.
+## 17. Numbers
 
-It never receives a phone's coordinates. A test runs a full question and answer, then checks
-every table: none of them appear anywhere.
-
-## Settings
-
-The server's rules, in `server.ts`:
-
-| Setting | Default | Meaning |
+| Name | Value | Where |
 |---|---|---|
-| `maxClockSkew` | 60 s | How far a phone's clock may run ahead of the server's |
-| `maxCommitDelay` | 600 s | A batch must arrive this soon after its last reading |
-| `maxBatchSpan` | 3600 s | The longest time one batch may cover. The phone goes by the same number: `MAX_BATCH_SECONDS` in `commitment.ts` |
-| `queryTtl` | 600 s | The longest a question may stay open |
-| `maxConsentAge` | 300 s | A permission change must be signed this close to the server's clock |
-| `maxRequestAge` | 60 s | The same for a question, an inbox read and an admin request |
-| `setupCodeTtl` | 900 s | How long a setup code works |
+| `maxClockSkew` | 60 s: how far a phone's clock may run ahead | `server.ts` |
+| `maxCommitDelay` | 600 s: how long after its last reading a batch may arrive | `server.ts` |
+| `MAX_BATCH_SECONDS` | 3600 s: the longest time one batch covers | `commitment.ts` |
+| `queryTtl`, `MAX_QUESTION_SECONDS` | 600 s: the longest a question stays open, for the server and for the phone | `server.ts`, `guard.ts` |
+| `maxConsentAge` | 300 s: how old a permission's signature may be | `server.ts` |
+| `maxRequestAge` | 60 s: the same for a question, or a signed request | `server.ts` |
+| `setupCodeTtl` | 900 s | `server.ts` |
+| `signLogEvery` | 60 s: how often the log is signed, at most | `server.ts` |
+| `BUDGET_SECONDS` | 24 hours | `registry.ts` |
+| `MAX_TRIES` | 3 proofs for one question | `answering.ts` |
+| `TAINT_SECONDS` | 3600 s: how far a Low batch reaches | `integrity.ts` |
+| `CHECKS` | The integrity checks' limits | `integrity.ts` |
+| `SLOT_SECONDS`, `CODE_ARRIVAL_SECONDS` | 30 s and 180 s, for site codes | `siteCode.ts` |
+| `LEAST_SHOWN`, `SPARE`, `MOST_FROM_ONE` | 5, 2 and 2,000, for headcounts | `headcount.ts` |
+| `KEEP_SECONDS` | 2 days and 365 days | `keeping.ts` |
 
-A phone that is offline for longer than `maxCommitDelay` can't commit those minutes later,
-so it can never prove anything about them. That's the price of the no-backfilling rule.
+## 18. Breaking the rules on purpose
 
-QueryGuard's limits aren't here: they are in the registry, because the authorizer sets them. A few
-numbers are fixed in the code:
-- the daily limit's 24 hours: `BUDGET_SECONDS` in `registry.ts`;
-- the largest zone, 5 km: `MAX_RADIUS_METRES` in `registry.ts`;
-- the phone's own 10 minutes for a question, and the 5 minutes a verifier's clock may be ahead:
-  `MAX_QUESTION_SECONDS` and `MAX_CLOCK_SKEW` in `guard.ts`;
-- three proofs for one question: `MAX_PROOFS` in `answering.ts`.
+A passing test says little unless it can fail. So we changed the code one rule at a time, to something
+wrong, and ran the tests: 565 changes, and a test failed for every one.
 
-The integrity checks and the gate, in `integrity.ts`: the checks' constants are in the table
-under "The checks, on the phone", and `TAINT_SECONDS` (3600 s) is how far a LOW batch's
-taint reaches. The phone marks a batch "clock off" at 30 s, half the server's 60 s limit, so
-a drifting clock shows in the rating before batches start being refused.
+| What was changed | Changes |
+|---|---|
+| The server and its storage | 115 |
+| The HTTP routes, the door, its certificate, the pages' policy | 94 |
+| The signed log: its hash tree, its signatures, what readers check and are told | 87 |
+| The phone: sealing, remembered places, GPS, motion, the integrity checks | 78 |
+| Headcounts, and when a phone sends its mark | 48 |
+| QueryGuard's rulings | 44 |
+| The screens' own logic: the attendance sheet, the admin's draft, search, formats | 36 |
+| Site codes and receipts | 33 |
+| The attack lab | 30 |
 
-## Not covered yet
+That is the latest round, for everything that was new or had been touched. Earlier versions had rounds
+of their own: 491 changes to the rules for batches, permissions, questions, the gate and the registry,
+and 151 to the attack lab. The five that no test caught there make no difference to what the code does.
 
-- **Organisations that pool their answers.** Each organisation has a daily limit and an overlap
-  limit of its own, so two that share what they learn can go further than either alone: in the attack
-  lab, two placed 92 phones in 100 more closely than the overlap limit allows. Report section 6.5
-  proposes a rate-limiting nullifier tied to the authorizer. It isn't built. It would make one
-  organisation behind many names count as one, and do nothing about two that really are separate.
-- **GPS error.** The overlap limit takes every fix as exact, so an organisation that asks for many
-  nights can get past it for some homes (see [The overlap limit](#the-overlap-limit)). Answering from
-  one remembered position for as long as the phone stays put would close this.
-- **When, not where.** The overlap limit is about area. A verifier can spend its daily questions
-  on ever shorter times for one zone, to learn when someone arrived or left, or on following a
-  phone from one zone to the next. Only the daily limit holds that back.
-- **What the choice of batch shows.** The phone proves from the best-rated batch it can, so a proof
-  from a lower-rated one shows that no better one in that time had a reading in the zone.
-- **The phone's record.** QueryGuard's limits go by the record on the phone. **Forget this phone**
-  starts it afresh, and a changed copy of the app could ignore it. Either gives away only that
-  phone's own owner.
-- **Self-reported counts.** On the web, the phone app reports its own counts. The server and
-  the verifier can check that the rating follows from what the phone signed, but a changed
-  copy of the app could sign clean counts. Android's mock-location flag, Play Integrity and
-  hardware-backed keys are what make the counts trustworthy; they come with the Android app.
-- **What the checks can't see.** A fake location moved at a believable speed passes every
-  check. Stopping recording and starting again somewhere else shows only as a gap, which
-  costs 10 points and doesn't deny on its own. In the attack lab both were accepted every time.
-- **GPS against the network's location.** The blueprint also suggests comparing GPS with the
-  rough location of the phone's network. It isn't done: an IP address says little about
-  where a phone is, and the server would have to log it.
-- **Software keys.** In a browser a private key can't be exported, but it isn't held in
-  hardware, so someone with full control of the device could copy it. Android Keystore keys fix
-  this for the phones. The verifiers' and the authorizer's keys are in browsers too.
-- **Proving NO.** The circuit proves "was inside". A phone that was outside declines, and
-  so does one whose owner says no. Either way the verifier sees "no proof".
+## 19. Not covered
 
-  Proving "was never inside" would need a circuit that checks every reading in a batch:
-  hundreds of thousands of constraints instead of about 6,500. Decide later whether that's
-  needed.
-- **A replayed request.** Within its minute, a signed inbox read or admin request that someone
-  captured could be sent again: to read the same questions, or to get a new token for an account.
-  HTTPS stops the capture.
-- **Deleting an account.** There's no way yet to delete a verifier's account. Leaving it out of the
-  next edition stops it asking.
+- **Self-reported counts.** In a browser, the phone app checks its own readings. Server and verifier can
+  see that the rating follows from what it signed, not that the counts are true. Android's mock-location
+  flag, Play Integrity and keys in the phone's hardware would change that. They need the Android app.
+- **Patient fakes.** A fake location that moves at road speed while the phone is carried, or that starts
+  at the place, looks like an honest one. So does one that glides there and then waits over an hour: a
+  Low batch taints only an hour. A site screen stops these.
+- **Phones without a motion sensor.** Glides are seen only where the browser reports motion. iPhones
+  don't here.
+- **When, not where.** The overlap limit is about area. An organisation can spend its daily questions on
+  ever shorter times for one zone, or on following a phone from zone to zone. Only the daily limit holds
+  that back.
+- **What a verifier knows already.** The limits are rules about area, not differential privacy.
+- **Traffic.** The server sees network addresses, so a dishonest one could tell which phone sent a mark
+  in a headcount. It could also put made-up entries on the list.
+- **The phone's record.** QueryGuard's limits go by it. Somebody who wipes their phone, or changes the
+  app, gives away only themselves.
+- **Proving "never there".** That needs a circuit that checks every reading of a batch: hundreds of
+  thousands of constraints instead of 3,590.
+- **One organisation under several names.** The limits go by the name in the rules. Only the admin can
+  give one organisation two.
+- **Deleting a verifier's account.** Leaving it out of the next edition stops it asking.
+- **The circuits' keys** come from one computer (`scripts/build.ts`). Whoever kept its secret could
+  forge proofs. Real use needs a ceremony with several people.

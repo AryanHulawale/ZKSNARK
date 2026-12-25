@@ -103,7 +103,7 @@ export function networkAddresses(networks: NodeJS.Dict<os.NetworkInterfaceInfo[]
   return usable.sort((a, b) => a.unlikely - b.unlikely).map((a) => a.address);
 }
 
-function isOwnAddress(ip: string): boolean {
+export function isOwnAddress(ip: string): boolean {
   const address = ip.replace(/^::ffff:/, "");
   return address === "127.0.0.1" || address === "::1" || networkAddresses().includes(address);
 }

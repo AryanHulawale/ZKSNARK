@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { sameShape } from "#core/geo.ts";
 import type { RegisteredZone } from "#core/registry.ts";
 import type { ResultJson } from "#core/wire.ts";
-import { nameOf, provedText, STATE } from "../shared/answerText.ts";
+import { nameOf, provedText, STATE, whyDenied } from "../shared/answerText.ts";
 import { Assurance } from "../shared/Assurance.tsx";
 import { onRecordText } from "../shared/auditText.ts";
 import { areaText, clock, dayClock, hourMinute, momentsText, REFUSED, sentence, shortId, sizeText } from "../shared/format.ts";
@@ -172,8 +172,7 @@ function AnswerText({ result, zones, uniform }: { result: ResultJson; zones: Reg
     case "denied":
       return (
         <>
-          It doesn't count. The phone proved that it was {provedText(result, zones)}, but{" "}
-          {result.assurance?.site === "missing" ? "it had no code from the screen that this zone needs." : "the readings behind the proof were rated too low."}
+          The phone's proof that it was {provedText(result, zones)}, doesn't count: {whyDenied(result.assurance!, result.issuedAt)}.
         </>
       );
     case "refused":

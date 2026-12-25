@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fromBase64url, toBase64url } from "../packages/core/src/bytes.ts";
 import { isContinued, isIncluded, leafHash, rootOver } from "../packages/core/src/hashTree.ts";
-import { growthPath, inclusionPath, treeOver } from "../packages/core/src/logbook.ts";
+import { growthPath, inclusionPath, nodeOf, treeOver } from "../packages/core/src/logbook.ts";
 
 const base64url = (hex: string) => toBase64url(Uint8Array.from(hex.match(/../g) ?? [], (h) => Number.parseInt(h, 16)));
 
@@ -86,6 +86,33 @@ test("a list with one leaf changed doesn't pass for a longer one", async () => {
   }
   const before = { size: 3, root: treeOver(list.slice(0, 3)).root };
   assert.equal(await isContinued(before, { size: 13, root: forged.root }, growthPath(forged.nodes, 3, 13)), true, "whoever only saw what came before can't tell");
+});
+
+// The server signs whatever root it likes, so it could make one up to fit a proof.
+test("a root made up for a tree of another shape than its size doesn't pass", async () => {
+  const [a, b, c, d, x] = await leaves(5);
+  const node = (left: string, right: string) => toBase64url(nodeOf(fromBase64url(left), fromBase64url(right)));
+  const [ab, abc] = [node(a, b), node(node(a, b), c)];
+  const short = "AAAA"; // three bytes
+  for (const [what, size, path, root] of [
+    ["a hash of the wrong length", 2, [short], node(a, short)],
+    ["a tree of two that says it has four", 4, [b], ab],
+    ["a tree of two that says it has one", 1, [b], node(b, a)],
+  ] as const) {
+    assert.equal(await isIncluded(a, 0, size, path, root), false, what);
+  }
+  const abcd = node(ab, node(c, d));
+  assert.equal(await isContinued({ size: 3, root: abc }, { size: 4, root: abcd }, [c, d, ab]), true);
+  for (const [what, shorter, longer, path] of [
+    ["one step too many", { size: 3, root: node(x, abc) }, { size: 4, root: node(x, abcd) }, [c, d, ab, x]],
+    ["one step too few", { size: 1, root: a }, { size: 4, root: ab }, [b]],
+    ["a longer list first", { size: 5, root: x }, { size: 3, root: node(node(x, b), c) }, [x, b, c]],
+    ["steps where none are needed", { size: 2, root: ab }, { size: 2, root: ab }, [c]],
+    ["steps from an empty list", { size: 0, root: EMPTY }, { size: 2, root: ab }, [c]],
+    ["a hash of the wrong length", { size: 1, root: a }, { size: 2, root: node(a, short) }, [short]],
+  ] as const) {
+    assert.equal(await isContinued(shorter, longer, path), false, what);
+  }
 });
 
 test("nonsense is no proof, and no error either", async () => {

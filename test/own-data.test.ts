@@ -5,7 +5,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { verifyAudit } from "../packages/core/src/audit.ts";
 import { checkAnswer } from "../packages/core/src/check.ts";
-import { checkLogged } from "../packages/core/src/log.ts";
+import { checkLogged, OWN_ENTRIES } from "../packages/core/src/log.ts";
 import type { OwnRequest } from "../packages/core/src/protocol.ts";
 import type { ProverDevice } from "../packages/core/src/prover.ts";
 import { resultToJson, type SignedRequest } from "../packages/core/src/server.ts";
@@ -53,6 +53,33 @@ test("a phone reads everything the server has about it, and until when", async (
   assert.deepEqual([JSON.parse(JSON.stringify(question)), keptUntil], [await resultOf(w, query.queryId), query.expiresAt + YEAR]);
   assert.deepEqual(data.log.map((e) => e.type), ["answer", "question", "consent"]);
   assert.ok(data.log.every((e) => e.phone?.deviceId === phone.deviceId));
+});
+
+test("a question that just ran out has ended by the time its phone reads about it", async () => {
+  for (const what of ["log", "data"] as const) {
+    const w = await insideThenAsked();
+    const at = w.query.expiresAt + 5;
+    w.at(at);
+    const signed = await request(w.phone, what, at);
+    const read = what === "log" ? await w.server.phoneLog(signed) : await w.server.phoneData(signed);
+    assert.ok(!("reason" in read), what);
+    const [last] = "entries" in read ? read.entries : read.log;
+    assert.deepEqual([last.type, last.time], ["answer", w.query.expiresAt], what);
+  }
+});
+
+test("a phone reads the latest 200 entries about it, and all of them with its data", async () => {
+  const w = await world();
+  const phone = await registeredPhone(w.server);
+  for (let i = 1; i <= 204; i++) {
+    w.at(T0 + i);
+    assert.deepEqual(await w.server.setConsent(await phone.consent(VERIFIER, i % 2 ? "revoke" : "grant", T0 + i)), { ok: true });
+  }
+  const log = await w.server.phoneLog(await request(phone, "log", T0 + 204));
+  assert.ok("entries" in log);
+  assert.deepEqual([log.entries.length, log.entries[0].time], [OWN_ENTRIES, T0 + 204]);
+  const data = await w.server.phoneData(await request(phone, "data", T0 + 204));
+  assert.equal("log" in data && data.log.length, 205);
 });
 
 test("only the phone itself gets them, with a signature just made for that", async () => {

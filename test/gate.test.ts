@@ -2,7 +2,8 @@
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createDeviceKeys } from "../packages/core/src/device.ts";
+import { createDeviceKeys, type DeviceKeys } from "../packages/core/src/device.ts";
+import { proofMessage } from "../packages/core/src/protocol.ts";
 import type { FixInfo, ProverDevice } from "../packages/core/src/prover.ts";
 import { makeSiteCode, SLOT_SECONDS, slotAt, type SiteCode } from "../packages/core/src/siteCode.ts";
 import { shutdown } from "../packages/core/src/zk.ts";
@@ -238,12 +239,12 @@ test("an answer about staying is judged by the worst of its batches, and tainted
 
 // The site's zone has a site key. The phone spends T0 to T0 + 100 inside it; `scan` seals
 // one more fix at time t, with a code from the site's screen, and sends it at `arrives`.
-async function withSiteKey() {
+async function withSiteKey(keys?: DeviceKeys) {
   const w = await world();
   const site = await createDeviceKeys();
   const zone = { ...SITE, siteKey: site.publicKey };
   await w.office.publish({ zones: [zone] });
-  const phone = await registeredPhone(w.server);
+  const phone = await registeredPhone(w.server, keys);
   walk(phone, T0, T0 + 100, 30, 20);
   w.at(T0 + 105);
   assert.equal((await sendBatch(w.server, phone)).ok, true);
@@ -291,6 +292,21 @@ test("a code that reaches the server late, or was made by another key, is as goo
   const forged = await withSiteKey();
   await forged.scan(T0 + 120, { code: await makeSiteCode(await createDeviceKeys(), SITE.zoneId, T0 + 120) });
   assert.equal((await forged.answer()).assurance?.site, "missing");
+});
+
+test("a code that came after the question doesn't count for it, whoever puts it in the answer", async () => {
+  const keys = await createDeviceKeys();
+  const w = await withSiteKey(keys);
+  w.at(T0 + 121);
+  const query = await asked(w, w.phone.deviceId, { tStart: T0, tEnd: T0 + 120 });
+  await w.scan(T0 + 120, { arrives: T0 + 125 });
+  const answer = await w.phone.respond(query, w.zone);
+  assert.ok(answer.kind === "proof" && answer.site === undefined, "an honest phone leaves it out");
+  const later = await w.answer();
+  assert.ok(later.assurance?.site === "seen" && later.response.kind === "proof");
+  const { signature: _, ...forged } = { ...answer, site: later.response.site };
+  assert.deepEqual(await w.server.respond({ ...forged, signature: await keys.sign(proofMessage(forged)) }), { ok: true, state: "denied" });
+  assert.equal((await w.server.result(query.queryId))?.assurance?.site, "missing");
 });
 
 test("a phone needs no code to prove it wasn't at the site", async () => {

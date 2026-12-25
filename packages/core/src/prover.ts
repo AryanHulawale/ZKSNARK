@@ -107,7 +107,7 @@ export class ProverDevice {
     this.#unsent = [...(saved.unsent ?? [])];
     this.#batches = [...(saved.batches ?? [])];
     this.#last = saved.last;
-    this.#rest = saved.rest ?? saved.last;
+    this.#rest = saved.rest;
     this.#places = new Places(saved.places);
     this.#secret = saved.secret ?? randomFieldElement();
   }

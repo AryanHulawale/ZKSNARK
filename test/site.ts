@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import type { DeviceKeys } from "../packages/core/src/device.ts";
 import type { Query } from "../packages/core/src/protocol.ts";
 import { ProverDevice, type FixInfo } from "../packages/core/src/prover.ts";
 import type { RegisteredZone } from "../packages/core/src/registry.ts";
@@ -27,9 +28,10 @@ export async function world() {
   return { server, db, office, desk, at: (t: number) => void (clock = t) };
 }
 
-// A registered phone that lets the site's security desk ask about it.
-export async function registeredPhone(server: Server) {
-  const phone = await ProverDevice.create(prove);
+// A registered phone that lets the site's security desk ask about it. With `keys`, for a
+// test that signs with them too.
+export async function registeredPhone(server: Server, keys?: DeviceKeys) {
+  const phone = keys ? new ProverDevice(keys, prove) : await ProverDevice.create(prove);
   await server.registerDevice(phone.publicKey);
   assert.deepEqual(await server.setConsent(await phone.consent(VERIFIER, "grant", T0)), { ok: true });
   return phone;

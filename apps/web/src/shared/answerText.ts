@@ -1,6 +1,7 @@
 // What an answer says, in words.
 
 import type { Shape } from "#core/geo.ts";
+import { stepUpPasses } from "#core/integrity.ts";
 import { effectiveWindow } from "#core/protocol.ts";
 import { zoneOf, type RegisteredZone } from "#core/registry.ts";
 import type { Assurance, QueryState, ResultJson } from "#core/wire.ts";
@@ -30,6 +31,14 @@ export function provedText(result: ResultJson, zones: RegisteredZone[]): string 
   const batch = result.evidence!.commitments.find((c) => c.root === proofs![0].root)!;
   const { tStart, tEnd } = effectiveWindow(result, batch)!;
   return `${side} ${place}, ${tStart === tEnd ? `at ${clock(tStart)}` : momentsText({ parts: 1, tStart, tEnd })}`;
+}
+
+// Why a proof that holds still doesn't count.
+export function whyDenied(a: Assurance, askedAt: number): string {
+  if (a.gate === "deny") return "the readings behind it were rated Low";
+  if (a.taintedBy) return "other readings from within an hour of it were rated Low";
+  if (a.gate === "step-up" && !(a.stepUp && stepUpPasses(a.stepUp, askedAt))) return "the readings behind it were rated Medium, and no good fresh fix backed them up";
+  return "it had no code from the screen that this zone needs";
 }
 
 // What the gate made of the evidence, when the rating alone doesn't say it.

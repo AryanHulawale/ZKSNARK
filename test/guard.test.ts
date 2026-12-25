@@ -115,6 +115,7 @@ test("a question not signed with the verifier's registered key, or changed since
   const signed = await ask(desk, site, T0);
   assert.equal(brief(await guard.rule({ ...signed, zone: { ...signed.zone, radiusMetres: 151 } }, T0)), "ignore: bad-signature");
   assert.equal(brief(await guard.rule({ ...signed, queryId: (await ask(desk, site, T0)).queryId }, T0)), "ignore: bad-signature");
+  assert.equal(brief(await guard.rule({ ...signed, purpose: "Payroll" }, T0)), "ignore: bad-signature", "the owner isn't told that the desk asked for this");
 });
 
 test("a question for another phone is ignored, though its signature is good", async () => {
@@ -313,6 +314,37 @@ test("an answer kept back isn't one: it can't use up what others may still be to
   assert.equal(brief(await answer(guard, await ask(rival, site, T0 + DAY), "yes")), "coarsen to colaba: too-narrow");
 });
 
+test("an answer kept back is written down apart from what the same organisation really heard", async () => {
+  const { guard, desk, rival, publish, registry } = await world({ policy: { pooledMetres: 0 } });
+  await answer(guard, await ask(desk, site, T0), "yes");
+  await answer(guard, await ask(rival, beside, T0 + 60), "yes");
+  await publish({ policy: { ...registry().policy, pooledMetres: 100 } }); // a new edition: too close, from now on
+  assert.equal(brief(await answer(guard, await ask(desk, site, T0 + 120), "yes")), "withhold site-a");
+  const about = { organisation: "Site A", zone: bareShape(site) };
+  assert.deepEqual(guard.state.told.filter((t) => t.organisation === "Site A"), [
+    { ...about, yes: true, no: false },
+    { ...about, yes: false, no: true, withheld: true },
+  ]);
+});
+
+test("what everybody was told is judged by all of their answers, and each organisation by its own", async () => {
+  const { guard, desk, rival } = await world({ policy: { pooledMetres: 0 } });
+  await answer(guard, await ask(desk, ward, T0), "yes");
+  await answer(guard, await ask(rival, site, T0 + 60), "yes");
+  assert.equal(guard.placingByAll(), guard.placing("Rival"));
+  assert.ok(guard.placingByAll() < guard.placing("Site A") / 10);
+});
+
+test("a leftover that is the limit but for rounding will do", async () => {
+  // What is left of the outer circle is 99.6% of a 100 m circle, or 98.8%.
+  for (const [inner, outer, expected] of [[101, 142, "allow outer"], [100, 141, "deny: too-narrow"]] as const) {
+    const zones = [zone("inner", 18.922, 72.835, inner), zone("outer", 18.922, 72.835, outer)];
+    const { guard, desk } = await world({ zones });
+    await answer(guard, await ask(desk, zones[0], T0), "no");
+    assert.equal(brief(await guard.rule(await ask(desk, zones[1], T0 + 60), T0 + 60)), expected);
+  }
+});
+
 test("the limit for all of them can be looser than the one for each, or off", async () => {
   // The two zones share 13,000 m²: more than a 50 m circle, less than a 70 m one.
   for (const [pooledMetres, expected] of [[0, "allow beside"], [50, "allow beside"], [70, "withhold beside"]] as const) {
@@ -335,6 +367,9 @@ test("zones that would get in each other's way can be told before anybody asks a
   assert.deepEqual(named([site, beside, ward, far]), [["site-a", "beside", false]], "they share 1.3 hectares: too little for one organisation, enough for two");
   const edge = zone("edge", 18.927, 72.835, 150); // 775 m north of the middle of the ward: 25 m of it sticks out
   assert.deepEqual(named([ward, edge]), [["colaba", "edge", true]]);
+  assert.deepEqual(named([edge, ward]), [["edge", "colaba", true]], "whichever comes first");
+  assert.deepEqual(named([ward, zone("most", 18.92, 72.835, 899)]), [["colaba", "most", true]], "a thin ring is as bad as a thin slice");
+  assert.deepEqual(named([zone("most", 18.92, 72.835, 899), ward]), [["most", "colaba", true]]);
   assert.deepEqual(named([ward, edge], { pooledMetres: 0 }), [["colaba", "edge", false]]);
   assert.deepEqual(named([site, beside, ward, edge], { narrowestMetres: 10, pooledMetres: 0 }), [], "no limit to speak of");
   assert.deepEqual(named([ward, { ...ward, zoneId: "again" }]), [], "the same area twice is no trouble");

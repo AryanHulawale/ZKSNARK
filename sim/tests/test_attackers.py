@@ -190,6 +190,18 @@ def test_organisations_that_pool_get_closer_than_one_and_share_out_the_questions
     assert four.belief.area() < 0.5 * one.belief.area()
 
 
+def test_organisations_join_in_one_after_another(phone, town):
+    region, zones = town
+    phone.zones(zones)
+    here = standing(phone, region, 2)
+    rules = guarded(phone, zones, {f"desk-{o}": f"Firm {o}" for o in "abc"}, budget=4)
+    asked = []
+    for rules.using in (1, 2):
+        attack = attack_on(phone, region, here, 2, Greedy(), Listed(zones), rules, 10)
+        asked.append({step.verifier for step in attack.steps})
+    assert asked == [{"desk-a"}, {"desk-b"}], "the first has asked all it may by the time the second joins"
+
+
 def test_a_shared_limit_holds_however_many_organisations_pool(phone, town):
     region, zones = town
     phone.zones(zones)

@@ -2,6 +2,7 @@
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { fromBase64url } from "../packages/core/src/bytes.ts";
 import { createDeviceKeys } from "../packages/core/src/device.ts";
 import { checkHeadcount } from "../packages/core/src/check.ts";
 import { commitmentMessage } from "../packages/core/src/commitment.ts";
@@ -12,9 +13,13 @@ import {
   headcountClaim,
   LEAST_SHOWN,
   memberMessage,
+  MOST_ENTRIES,
+  MOST_FROM_ONE,
+  openFits,
   shownCount,
   signHeadcount,
   verifyHeadcount,
+  windowFits,
   type Headcount,
   type SignedHeadcount,
 } from "../packages/core/src/headcount.ts";
@@ -98,6 +103,21 @@ test("a headcount's id and signature cover every part of it", async () => {
     { signature: "junk" },
   ];
   for (const change of changes) assert.equal(await verifyHeadcount(keys.publicKey, { ...h, ...change }), false, Object.keys(change).join());
+  assert.equal(fromBase64url(h.headcountId).length, 31, "too long for two headcounts to share one");
+  assert.equal(await verifyHeadcount(keys.publicKey, { ...h, zone: null } as unknown as SignedHeadcount), false, "nonsense isn't an error");
+});
+
+test("a headcount's times are whole seconds", async () => {
+  const h = await headcountFrom({ verifierId: VERIFIER, keys: await createDeviceKeys() }, T0 + 400);
+  assert.deepEqual([windowFits(h), openFits(h)], [true, true]);
+  for (const change of [{ tStart: T0 - 0.5 }, { tEnd: T0 + 299.5 }, { tEnd: Number.NaN }]) assert.equal(windowFits({ ...h, ...change }), false);
+  for (const closesAt of [h.closesAt + 0.5, Number.NaN]) assert.equal(openFits({ ...h, closesAt }), false);
+});
+
+test("what a phone signs to be counted, or to be left out", () => {
+  const deviceId = "a-phone";
+  assert.equal(memberMessage({ deviceId, member: "5", time: T0 }), `queryguard/member/v1\na-phone\n5\n${T0}`);
+  assert.equal(memberMessage({ deviceId, member: null, time: T0 }), `queryguard/member/v1\na-phone\nnone\n${T0}`);
 });
 
 test("a small number isn't shown, and nor is it that nearly all of the phones were there", () => {
@@ -173,6 +193,62 @@ test("a headcount needs enough phones that could be counted", async () => {
   assert.deepEqual(await ask(), { ok: true });
 });
 
+// `count` more batches of a phone, a second each and one after the other, straight into the
+// server's database.
+function pour(w: World, phone: ProverDevice, count: number) {
+  const own = w.db.prepare("SELECT * FROM commitments WHERE device_id = ?").get(phone.deviceId) as Record<string, string | number | null>;
+  const names = Object.keys(own);
+  const insert = w.db.prepare(`INSERT INTO commitments (${names.join()}) VALUES (${names.map(() => "?").join()})`);
+  w.db.exec("BEGIN");
+  for (let i = 1; i <= count; i += 1) {
+    const { least } = w.db.prepare("SELECT min(seq) AS least FROM commitments").get() as { least: number };
+    const t = Number(own.t_to) + i;
+    const more = { ...own, root: `${i}`, t_from: t, t_to: t, seq: Math.min(least, 0) - 1 };
+    insert.run(...names.map((name) => more[name as keyof typeof more]));
+  }
+  w.db.exec("COMMIT");
+}
+
+test("one phone can't fill the list for all of them, or keep the server from its other work meanwhile", async () => {
+  const w = await crowd(Array(7).fill(30));
+  pour(w, w.phones[0], MOST_FROM_ONE + 500);
+  w.at(T0 + 4000);
+  let turns = 0;
+  const others = setInterval(() => void (turns += 1), 1);
+  const h = await counting(w, { tEnd: T0 + 3999 });
+  clearInterval(others);
+  assert.equal((await entriesOf(w, h)).length, MOST_FROM_ONE + 6);
+  assert.ok(turns > 30, `anybody else had ${turns} turns`);
+});
+
+test("more batches than a list can hold are too many, and that is found out before the work is done", async () => {
+  const full = Math.ceil(MOST_ENTRIES / MOST_FROM_ONE); // phones, each with as many as it may have
+  const w = await crowd(Array(full).fill(30));
+  for (const phone of w.phones) pour(w, phone, MOST_FROM_ONE);
+  w.at(T0 + 4000);
+  const h = await headcountFrom(w.desk, w.server.now(), { tEnd: T0 + 3999 });
+  const began = performance.now();
+  assert.deepEqual(await w.server.askHeadcount(h), { ok: false, reason: "too-many-batches" });
+  assert.ok(performance.now() - began < 5000, "hashing that many takes far longer");
+});
+
+test("a batch rated Low within an hour keeps its phone out, though it lies outside the time asked about", async () => {
+  const w = await crowd([...Array(9).fill(30)]);
+  const [before, after] = w.phones;
+  const later = T0 + 1500;
+  walk(before, T0 + 500, T0 + 560, 30, 0, { accuracy: 0.5 }); // better than any phone can know
+  w.at(T0 + 570);
+  assert.equal((await sendBatch(w.server, before)).ok, true);
+  for (const phone of w.phones) walk(phone, later, later + 300, 30);
+  w.at(later + 310);
+  for (const phone of w.phones) assert.equal((await sendBatch(w.server, phone)).ok, true);
+  walk(after, later + 400, later + 460, 30, 0, { accuracy: 0.5 });
+  w.at(later + 470);
+  assert.equal((await sendBatch(w.server, after)).ok, true);
+  const h = await counting(w, { tStart: later, tEnd: later + 299 });
+  assert.equal((await entriesOf(w, h)).length, 7);
+});
+
 test("a phone that took back its number is left out of the next headcount", async () => {
   const w = await crowd(Array(7).fill(30));
   assert.equal((await entriesOf(w, await counting(w))).length, 7);
@@ -190,6 +266,11 @@ test("a phone's choice to be counted is signed, and an old one can't be replayed
   assert.deepEqual(await w.server.setMember(off), { ok: true });
   assert.deepEqual(await w.server.setMember(await phone.beCounted(true, now - 1)), { ok: false, reason: "stale-consent" });
   assert.deepEqual(await w.server.setMember(await phone.beCounted(true, now - 400)), { ok: false, reason: "stale-consent" });
+
+  const another = await ProverDevice.create(prove); // which never said anything about it
+  await w.server.registerDevice(another.publicKey);
+  const says = async (time: number) => w.server.setMember(await another.beCounted(true, time));
+  assert.deepEqual([await says(now - 301), await says(now - 300), await says(now + 301)], [{ ok: false, reason: "stale-consent" }, { ok: true }, { ok: false, reason: "stale-consent" }]);
 });
 
 test("a number that isn't one, from one phone, can't spoil a headcount for the rest", async () => {
@@ -318,6 +399,15 @@ test("a phone isn't counted from readings its owner keeps back, or from a batch 
   assert.equal(await phone.mark(h, entries), undefined);
 });
 
+test("a phone is counted for being there in the time asked about, not just before it or after it", async () => {
+  const phone = await ProverDevice.create(prove);
+  for (const [from, to, north] of [[0, 290, 30], [300, 590, FAR], [600, 900, 30]] as const) walk(phone, T0 + from, T0 + to, north);
+  phone.accepted((await phone.closeBatch()).root, 1); // one batch, with all of it
+  const keys = await createDeviceKeys();
+  const during = async (from: number, to: number) => phone.canBeCounted(await headcountFrom({ verifierId: VERIFIER, keys }, T0 + 1000, { tStart: T0 + from, tEnd: T0 + to }));
+  assert.deepEqual([await during(300, 599), await during(290, 599), await during(300, 600)], [false, true, true]);
+});
+
 test("a phone keeps its secret, and so its number, when its state is restored", async () => {
   const w = await crowd([30]);
   const [phone] = w.phones;
@@ -363,6 +453,8 @@ test("QueryGuard, on the phone, checks a headcount for itself", async () => {
   assert.deepEqual(await ruled(h, FEWEST_PHONES - 1), ignored("too-few-phones"));
   assert.deepEqual(await ruled(h, 20, h.closesAt + 1), ignored("stale"));
   assert.deepEqual(await ruled(await signed({ closesAt: now + 4000 })), ignored("stale"));
+  assert.deepEqual(await ruled(await signed({ issuedAt: now + 301, closesAt: now + 400 })), ignored("stale"), "from a clock far ahead");
+  assert.equal((await ruled(await signed({ issuedAt: now + 300, closesAt: now + 400 }))).action, "count");
 
   // Written down before it is sent; the same headcount can be tried again until it got through.
   assert.ok(count.action === "count");
@@ -381,10 +473,34 @@ test("a phone is counted for one organisation at most as often as it answers it,
   const guard = new QueryGuard(w.phones[0].deviceId);
   await guard.learn(w.office.authorizer.publicKey, w.office.registry());
   guard.consent(VERIFIER, true, now);
-  guard.recordHeadcount(await headcountFrom(w.desk, now), "Site A", now);
+  const first = await headcountFrom(w.desk, now);
+  guard.recordHeadcount(first, "Site A", now);
+  assert.equal((await guard.ruleHeadcount(first, 20, now)).action, "count", "its own second try is no second headcount");
+  guard.recordHeadcount(first, "Site A", now);
+  assert.equal((await guard.ruleHeadcount(first, 20, now)).action, "count", "nor is a third");
   assert.deepEqual(await guard.ruleHeadcount(await headcountFrom(w.desk, now, { closesAt: now + 70 }), 20, now), { action: "ignore", reason: "over-budget" });
   assert.equal(guard.usage("Site A", now).used, 0);
   assert.equal(guard.placing("Site A"), Number.POSITIVE_INFINITY);
+  // Another organisation's headcounts don't count towards this one's limit.
+  const elsewhere = new QueryGuard(w.phones[0].deviceId, { ...guard.state, counted: [] });
+  elsewhere.recordHeadcount(await headcountFrom(w.desk, now, { closesAt: now + 80 }), "Site B", now);
+  assert.equal((await elsewhere.ruleHeadcount(first, 20, now)).action, "count");
+});
+
+test("a phone counts a day from when a headcount was asked, as the server does, and then forgets it", async () => {
+  const w = await crowd([30]);
+  await w.office.publish({ policy: { ...w.office.registry().policy, budget: 1 } });
+  const asked = w.server.now();
+  const guard = new QueryGuard(w.phones[0].deviceId);
+  await guard.learn(w.office.authorizer.publicKey, w.office.registry());
+  guard.consent(VERIFIER, true, asked);
+  guard.recordHeadcount(await headcountFrom(w.desk, asked), "Site A", asked + 50);
+  const later = asked + DAY;
+  const next = await headcountFrom(w.desk, later);
+  assert.deepEqual(await guard.ruleHeadcount(next, 20, later - 1), { action: "ignore", reason: "over-budget" });
+  assert.equal((await guard.ruleHeadcount(next, 20, later)).action, "count");
+  guard.recordHeadcount(next, "Site A", later);
+  assert.deepEqual(guard.state.counted.map((c) => c.headcountId), [next.headcountId]);
 });
 
 // ---------------- the inbox and the log ----------------

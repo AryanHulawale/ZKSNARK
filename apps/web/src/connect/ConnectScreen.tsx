@@ -10,6 +10,7 @@ import { Icon } from "../shared/Icon.tsx";
 import { QrCode } from "../shared/QrCode.tsx";
 import { Segmented } from "../shared/Segmented.tsx";
 import { onThisComputer } from "../shared/server.ts";
+import { hosted, spaceLink } from "../shared/space.ts";
 import { Badge, Card, Empty, Note, PageHead } from "../shared/ui.tsx";
 import "./connect.css";
 
@@ -25,11 +26,44 @@ const ADB = navigator.userAgent.includes("Windows") ? '& "$env:LOCALAPPDATA\\And
 
 const THEN: Record<Use, string> = {
   "/phone": "Choose to use its GPS, and allow the location when the phone asks.",
-  "/site": "Give the screen a name. Then link it to a zone on the admin's Zones page, on this computer.",
+  "/site": "Give the screen a name. Then link it to a zone on the admin's Zones page, in the admin's browser.",
   "/verifier": "Sign in with the verifier's token, which the admin has.",
 };
 
 export function ConnectScreen() {
+  return hosted ? <OverInternet /> : <OverWifi />;
+}
+
+// On the public website a device needs only the link: it is on HTTPS, and names the space.
+function OverInternet() {
+  const [use, setUse] = useState<Use>("/phone");
+  const link = spaceLink(use);
+  return (
+    <main className="page">
+      <PageHead title="Use a real phone">Open QueryGuard on a phone or a tablet, in the same space as this browser.</PageHead>
+      <div className="stack">
+        <div className="connect">
+          <Card title="Scan this with the device">
+            <div className="connect-code">
+              <Segmented label="What the device is for" name="use" value={use} options={USES} full onChange={setUse} />
+              <QrCode text={link} label="A code that opens QueryGuard in this space" />
+              <Copyable value={link} what="Address" />
+            </div>
+          </Card>
+          <Card title="On the device">
+            <ol className="connect-steps">
+              <li>Point its camera at the code, and open the link.</li>
+              <li>{THEN[use]}</li>
+            </ol>
+          </Card>
+        </div>
+        <Note>Everyone with this link gets into your space. They can't become its admin, but they can add phones. Give it only to people you trust.</Note>
+      </div>
+    </main>
+  );
+}
+
+function OverWifi() {
   const { state, problem, set } = useDoor();
   const [busy, setBusy] = useState(false);
   const open = state?.open;

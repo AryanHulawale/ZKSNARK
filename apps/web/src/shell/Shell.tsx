@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../shared/Icon.tsx";
-import { onThisComputer, useServer } from "../shared/server.ts";
+import { onThisComputer, useKept, useServer } from "../shared/server.ts";
+import { hosted } from "../shared/space.ts";
 import { Note } from "../shared/ui.tsx";
 import { Brand, PartsBar, SideNav } from "./SideNav.tsx";
 import "./shell.css";
@@ -78,16 +79,28 @@ function Drawer({ onClose, children }: { onClose: () => void; children: ReactNod
 // Shown on every screen while the server can't be reached, with what to do about it.
 function ServerNotice() {
   const { up } = useServer();
-  if (up !== false) return null;
+  const kept = useKept();
+  if (up !== false) {
+    if (kept !== false) return null;
+    return (
+      <div className="server-off">
+        <Note>
+          <strong>This is a trial site.</strong> It has no storage connected, so your zones, phones and answers can be cleared at any time.
+        </Note>
+      </div>
+    );
+  }
   return (
     <div className="server-off">
       <Note tone="wait" alert>
-        <strong>The QueryGuard server isn't running.</strong>{" "}
+        <strong>{hosted ? "The QueryGuard server can't be reached." : "The QueryGuard server isn't running."}</strong>{" "}
         {onThisComputer() ? (
           <>
             In the queryguard folder, run <code>{location.port === "5173" ? "npm run dev" : "npm start"}</code>. This page carries on by itself once
             it's up.
           </>
+        ) : hosted ? (
+          "Check this device's internet connection. This page carries on by itself once the server answers."
         ) : (
           "Check that the computer it runs on is awake and on the same network. This page carries on by itself once it's back."
         )}

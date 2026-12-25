@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from lab import experiments
+from lab import experiments, spoofing, usefulness
 from lab.attackers import Step
 from lab.experiments import curve, run
 from lab.usefulness import WORKING_DAYS, confirmed, laplace, sure_within
@@ -98,6 +98,20 @@ def test_a_phone_that_remembers_its_home_gives_the_attacker_no_gps_error_to_use(
     assert guard["asked"]["high"] < 20 < fresh["asked"]["median"], "there is soon nothing left to ask"
 
 
+def test_only_queryguards_phone_remembers_its_home():
+    """The other two are there to show what that is worth."""
+    remembered = []
+    belief = SimpleNamespace(guess=lambda: np.zeros(2), area=lambda sure: 1.0, within=lambda place, sure: True)
+    bench = SimpleNamespace(
+        region=experiments.MUMBAI,
+        phone=SimpleNamespace(carry=lambda readings, places=False: remembered.append(places)),
+        rules=lambda *_: (None, None),
+        hunt=lambda *_, **__: SimpleNamespace(belief=belief, steps=[], step=lambda *_: None),
+    )
+    found = experiments.many_nights(bench, 0, None)
+    assert dict(zip(found, remembered)) == {"daily limit only": False, "a new fix each time": False, "queryguard": True}
+
+
 def test_a_home_counts_as_below_the_limit_by_the_area_the_attacker_is_sure_of():
     """For an attacker who is nine tenths sure, nine tenths of the limit's area is the limit."""
     home = lambda share: {"queryguard": {"errors": [100.0], "asked": 1, "area": share * experiments.LIMIT, "right": True, "surprises": 0}}
@@ -183,6 +197,15 @@ def test_what_a_shared_limit_costs_three_organisations_at_one_site(results):
     assert together[3]["shut_out"] > 0.05, "and then it does so every time"
 
 
+def test_an_organisation_is_shut_out_only_if_it_never_got_a_yes():
+    every_day = ["as asked"] * len(WORKING_DAYS)
+    case = {"days": WORKING_DAYS, "answers": [every_day] * len(usefulness.SETTINGS), "confirmed": [{"coordinates": True}]}
+    three = [["no proof", "no proof"], ["no proof", "as asked"], ["wider", "as asked"]]
+    phone = {**dict.fromkeys(usefulness.CASES, case), "together": [three] * len(usefulness.TOGETHER)}
+    found = usefulness.usefulness_summed([phone])["together"][0]
+    assert found["shut_out"] == 0.3333 and found["share"]["no proof"] == 0.5
+
+
 def test_what_simpler_ways_could_have_confirmed(results):
     simpler = results("usefulness", 4)["confirmed"]
     assert simpler["coordinates"]["attendance"] > 0.95
@@ -215,6 +238,15 @@ def test_a_phone_on_a_desk_is_caught_however_slowly_its_fake_position_moves(resu
         assert "glide" in rows[caught]["findings"] + rows[caught]["nearby"]
     waits = rows["fake walk, phone on a desk, then waits two hours"]
     assert waits["share"]["accepted"] == 1, "a bad batch counts for an hour, and the lab says so"
+
+
+def test_an_honest_phone_says_that_it_lies_still_once_it_does():
+    rng = np.random.default_rng(1)
+    home, site = np.array([0.0, 0.0]), np.array([0.0, 8000.0])
+    readings, latest = spoofing.good_gps(experiments.MUMBAI, rng, home, site)
+    times, still = readings[:, 0], readings[:, -1]
+    assert not still[times <= spoofing.ARRIVED].any(), "it was on its way"
+    assert still[times > spoofing.ARRIVED + spoofing.EVERY].all() and latest[-1] == 1
 
 
 def test_fakes_and_honest_phones_meet_the_same_gate(results):

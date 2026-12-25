@@ -38,6 +38,9 @@ export const LEAST_SHOWN = 5;
 export const SPARE = 2;
 export const FEWEST_PHONES = LEAST_SHOWN + SPARE; // with fewer that could count, there'd be nothing to show
 export const MOST_ENTRIES = 2 ** ENTRIES_DEPTH;
+// From one phone: more than one that seals each minute has in a day, the longest time there
+// is to ask about. Without this, a single phone could fill the list and keep out the rest.
+export const MOST_FROM_ONE = 2000;
 export const OPEN_SECONDS = { min: 60, max: 3600 } as const; // how long phones have to be counted
 export const WINDOW_SECONDS = { min: 300, max: 24 * 3600 } as const; // how much time one may ask about
 

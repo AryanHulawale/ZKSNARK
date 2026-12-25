@@ -6,7 +6,7 @@ import type { DeviceKeys } from "#core/device.ts";
 import { sameShape, type Shape } from "#core/geo.ts";
 import type { RegisteredZone } from "#core/registry.ts";
 import type { ResultJson } from "#core/wire.ts";
-import { nameOf } from "../shared/answerText.ts";
+import { nameOf, whyDenied } from "../shared/answerText.ts";
 import { areaText, clock, LEVEL, reasonText, REFUSED, sentence } from "../shared/format.ts";
 import { api } from "../shared/http.ts";
 import type { IconName } from "../shared/icons.ts";
@@ -100,7 +100,7 @@ export const LOOK: Record<Mark, { tone: Tone; icon: IconName }> = {
 export function detailOf({ mark, answer, check, wider, problem }: Row, zones: RegisteredZone[]): string {
   if (mark === "elsewhere" && wider) return `It proved it was in ${nameOf(zones, wider) ?? areaText(wider)}, the smallest zone it may answer for now.`;
   if (mark === "refused" && answer?.refusal) return sentence(REFUSED[answer.refusal]);
-  if (mark === "denied") return "The proof holds, but the readings behind it were rated too low.";
+  if (mark === "denied" && answer?.assurance) return `The proof holds, but ${whyDenied(answer.assurance, answer.issuedAt)}.`;
   if (mark === "not-valid" && check?.state === "invalid") return check.reason;
   if (mark === "not-asked") return sentence(reasonText(problem));
   if (mark === "waiting" && answer) return `It has until ${clock(answer.expiresAt)}.`;

@@ -7,7 +7,7 @@ import { clock, coords, distance, metres } from "../shared/format.ts";
 import { Link } from "../router.tsx";
 import { Icon } from "../shared/Icon.tsx";
 import { Segmented } from "../shared/Segmented.tsx";
-import { onThisComputer } from "../shared/server.ts";
+import { canInvite } from "../shared/server.ts";
 import { Card } from "../shared/ui.tsx";
 import { ACCURACY_METRES, type Accuracy, type PhoneEngine, type Snapshot, type Travel } from "./engine.ts";
 import { SimMap } from "./SimMap.tsx";
@@ -83,7 +83,7 @@ function Simulated({ s, engine, source }: { s: Snapshot; engine: PhoneEngine; so
       flush
       className="location"
       foot={
-        onThisComputer() && (
+        canInvite() && (
           <p className="small quiet">
             This browser is only playing a phone. You can also <Link to="/connect">use a real one</Link>.
           </p>

@@ -8,5 +8,7 @@ data/*.db-*
 # the HTTPS certificate this server makes for itself, with its private key
 data/certificate.json
 apps/web/dist/
+# what scripts/vercel.ts builds, and the link to a Vercel project
+.vercel/
 __pycache__/
 .pytest_cache/

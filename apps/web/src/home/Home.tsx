@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Link } from "../router.tsx";
 import { Icon, type IconName } from "../shared/Icon.tsx";
 import { Seal } from "../shared/Seal.tsx";
-import { onThisComputer } from "../shared/server.ts";
+import { canInvite } from "../shared/server.ts";
 import { Badge } from "../shared/ui.tsx";
 import { offered } from "../shell/screens.ts";
 import { ThemeSwitch } from "../shell/SideNav.tsx";
@@ -66,7 +66,7 @@ export function Home() {
                 <Link className="button" to="/demo">
                   See it work
                 </Link>
-                {onThisComputer() ? (
+                {canInvite() ? (
                   <Link className="button secondary" to="/connect">
                     Use a real phone
                   </Link>

@@ -3,13 +3,16 @@
 
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import https from "node:https";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import tls from "node:tls";
 import { buildApp } from "../apps/api/src/app.ts";
-import { Door, networkAddresses, type DoorOptions } from "../apps/api/src/door.ts";
+import { Door, isOwnAddress, networkAddresses, type DoorOptions } from "../apps/api/src/door.ts";
 import { createDeviceKeys } from "../packages/core/src/device.ts";
 import { Server } from "../packages/core/src/server.ts";
 
@@ -79,6 +82,20 @@ test("opening it twice leaves it as it was; shut again, nobody gets in", async (
   assert.deepEqual((await ask("GET")).body, { open: null });
 });
 
+test("shutting it cuts off whoever is still in the middle of something", async () => {
+  const { ask, door } = world();
+  const [address] = (await ask("POST", { open: true })).body.open.addresses;
+  const { hostname, port } = new URL(address);
+  const inside = tls.connect({ host: hostname, port: Number(port), rejectUnauthorized: false });
+  await once(inside, "secureConnect");
+  inside.on("error", () => {}); // cut off
+  inside.write("POST /api/devices HTTP/1.1\r\nHost: here\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{");
+  await delay(50);
+  const gone = once(inside, "close");
+  const shut = await Promise.race([Promise.all([door.close(), gone]).then(() => "shut"), delay(3000, "still open", { ref: false })]);
+  assert.equal(shut, "shut");
+});
+
 test("nobody elsewhere can open it, shut it, or see that it is there", async () => {
   const { ask, door } = world();
   const elsewhere = [
@@ -87,7 +104,9 @@ test("nobody elsewhere can open it, shut it, or see that it is there", async () 
     { headers: { host: "localhost:3000", origin: "https://elsewhere.example" } },
   ];
   for (const from of elsewhere) {
-    assert.deepEqual(await ask("POST", { open: true }, from), { status: 404, body: { error: "not-found" } });
+    for (const sent of [{ open: true }, { what: "is this" }]) {
+      assert.deepEqual(await ask("POST", sent, from), { status: 404, body: { error: "not-found" } });
+    }
     assert.equal((await ask("GET", undefined, from)).status, 404);
   }
   assert.equal(door.state().open, null);
@@ -122,11 +141,20 @@ test("if another program has the port, it takes the next free one", async () => 
   const busy = net.createServer();
   await new Promise<void>((resolve) => busy.listen(0, "127.0.0.1", resolve));
   const { port } = busy.address() as net.AddressInfo;
+  const server = new Server({ now: () => 0 });
+  let [made, closed] = [0, 0];
+  const app = (https: { key: string; cert: string }) => {
+    const one = buildApp({ server, webRoot, https });
+    one.addHook("onClose", async () => void (closed += 1));
+    made += 1;
+    return one;
+  };
   try {
-    const { ask } = world({ port });
+    const { ask } = world({ port, app });
     const [address] = (await ask("POST", { open: true })).body.open.addresses;
     assert.ok(Number(new URL(address).port) > port);
     assert.equal((await fetchFrom(`${address}/api/health`)).status, 200);
+    assert.ok(made > 1 && closed === made - 1, "nothing is left of the ones that found no free port");
   } finally {
     busy.close();
   }
@@ -171,6 +199,11 @@ test("the addresses are those a phone could reach, real networks before made-up 
     ["192.168.0.7", "10.0.0.4", "172.29.0.1", "192.168.56.1"],
   );
   assert.deepEqual(networkAddresses({}), []);
+});
+
+test("this computer knows its own addresses, whichever way they are written", () => {
+  for (const own of ["127.0.0.1", "::1", "::ffff:127.0.0.1", ...networkAddresses()]) assert.equal(isOwnAddress(own), true, own);
+  for (const other of ["192.0.2.7", "::ffff:192.0.2.7", "2001:db8::7", ""]) assert.equal(isOwnAddress(other), false, other); // addresses kept for examples
 });
 
 test("the network this computer is on comes before a hotspot it runs itself", () => {

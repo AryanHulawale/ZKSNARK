@@ -9,11 +9,12 @@ import { createDeviceKeys } from "../packages/core/src/device.ts";
 import { isContinued } from "../packages/core/src/hashTree.ts";
 import { batchHash, checkLogged, follow, headMessage, isRecorded, matchesHead, verifyHead, type LoggedJson, type LogJson, type Recorded, type SignedHead } from "../packages/core/src/log.ts";
 import { growthPath, inclusionPath, leafOf, makeLogKey, signHead, treeOver, type Nodes } from "../packages/core/src/logbook.ts";
-import { resultToJson, type Result } from "../packages/core/src/server.ts";
+import { resultToJson, Server, type Result } from "../packages/core/src/server.ts";
+import { SqliteStore } from "../packages/core/src/store.ts";
 import type { ResultJson } from "../packages/core/src/wire.ts";
 import { shutdown } from "../packages/core/src/zk.ts";
 import { logNow } from "../apps/web/src/check/logNow.ts";
-import { questionFrom, SITE, T0 } from "./helpers.ts";
+import { openOffice, questionFrom, SITE, T0 } from "./helpers.ts";
 import { asked, BANDRA, insideThenAsked, registeredPhone, sendBatch, VERIFIER, walk, world, type World } from "./site.ts";
 
 after(shutdown);
@@ -58,6 +59,34 @@ test("a new head comes at most once a minute, so its size doesn't show what othe
   assert.equal(await verifyHead(key, head), true);
   assert.equal(await isContinued(first, head, growth!), true);
   assert.equal((await w.server.log(head.size + 1)).growth, null, "somebody saw a longer log than there is");
+});
+
+test("a head covers what had run out by the time it was signed", async () => {
+  const w = await insideThenAsked();
+  const { size } = (await w.server.log()).head;
+  w.at(w.query.expiresAt + 5);
+  const { head } = await w.server.log(); // the first anybody asks since
+  assert.equal(head.size, size + 1);
+  assert.deepEqual([(await w.server.audit()).at(-1)!.type, (await w.server.audit()).length], ["answer", head.size]);
+});
+
+test("an entry the head doesn't cover yet comes without the way to it, the very next one too", async () => {
+  const w = await world();
+  const { size } = (await w.server.log()).head;
+  await registeredPhone(w.server); // one more entry: its permission
+  const { head, entries } = await w.server.auditOf(VERIFIER);
+  assert.deepEqual([head.size, entries[0].seq, entries[0].path], [size, size + 1, null]);
+});
+
+test("a head that couldn't be signed doesn't keep the next reader from getting one", async () => {
+  const store = new SqliteStore();
+  const server = new Server({ now: () => T0, store });
+  await openOffice(server);
+  const tree = store.logTree.bind(store);
+  store.logTree = () => Promise.reject(new Error("the disk is full"));
+  await assert.rejects(server.log(), /the disk is full/);
+  store.logTree = tree;
+  assert.equal((await server.log()).head.time, T0);
 });
 
 // ---------------- batches on record ----------------
@@ -205,6 +234,28 @@ test("only a batch on record before the question counts, and only one after it a
   assert.match(await verdictOn([old, scanned, fresh], "ask", "answer"), /before the question/);
   assert.match(await verdictOn([old, scanned], "ask", "answer", [fresh]), /after the answer/);
   assert.match(await verdictOn([old, scanned], "ask", "answer"), /isn't on record/);
+});
+
+test("how another question ended says nothing about this one", async () => {
+  const result = { queryId: "q", state: "no-proof", logged: null, proofs: null, evidence: null, assurance: null } as unknown as ResultJson;
+  const verdictOn = async (type: AuditType, about: object) => {
+    const { key, head, entries } = logOf([["question", { queryId: "q" }], [type, about]]);
+    const verdict = await checkLogged(result, { head, question: entries[0], answer: entries[1], batches: [], places: [] }, key);
+    return verdict.valid ? "valid" : verdict.reason;
+  };
+  assert.equal(await verdictOn("answer", { queryId: "q", state: "no-proof" }), "valid");
+  assert.match(await verdictOn("answer", { queryId: "another", state: "no-proof" }), /how it ended/);
+  assert.equal(await verdictOn("consent", { closed: ["another", "q"] }), "valid");
+  assert.match(await verdictOn("consent", { closed: ["another"] }), /how it ended/);
+  assert.match(await verdictOn("consent", {}), /how it ended/);
+  assert.match(await verdictOn("counted", { queryId: "q", state: "no-proof" }), /how it ended/);
+});
+
+test("what stands for a batch in the log changes with anything the phone signed, and with its signature", async () => {
+  const batch = { deviceId: "d", root: "11", tFrom: 1, tTo: 2, integrity: CLEAN, witness: "w", signature: "s" };
+  const changed = [{ deviceId: "e" }, { root: "12" }, { tFrom: 0 }, { tTo: 3 }, { integrity: { ...CLEAN, glides: 1 } }, { witness: "v" }, { signature: "t" }];
+  const hashes = await Promise.all([{}, ...changed].map((change) => batchHash({ ...batch, ...change })));
+  assert.equal(new Set(hashes).size, hashes.length);
 });
 
 test("a step-up's fresh batch is on record after the question, and the others before it", async () => {

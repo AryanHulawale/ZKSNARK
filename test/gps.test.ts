@@ -13,15 +13,19 @@ class Browser {
   lost = false; // no satellites
   watches = 0;
   #place = { latitude: 18.94, longitude: 72.83, accuracy: 9 };
+  #known: GeolocationPosition | undefined;
   #listeners = new Map<number, { report: PositionCallback; once: boolean }>();
+  #failed: PositionErrorCallback | null | undefined;
   #ids = 0;
 
-  watchPosition = (report: PositionCallback): number => {
+  watchPosition = (report: PositionCallback, failed?: PositionErrorCallback | null): number => {
     this.watches++;
+    this.#failed = failed;
     return this.#join(report, false);
   };
 
   getCurrentPosition = (report: PositionCallback, failed?: PositionErrorCallback | null, options?: PositionOptions): void => {
+    if (this.#known && this.at * 1000 - this.#known.timestamp <= (options?.maximumAge ?? 0)) return report(this.#known);
     const id = this.#join(report, true);
     setTimeout(() => {
       if (this.#listeners.delete(id)) failed?.({ code: 3 } as GeolocationPositionError);
@@ -33,6 +37,10 @@ class Browser {
   move(latitude: number): void {
     this.#place = { ...this.#place, latitude };
     this.#report();
+  }
+
+  fail(code: number): void {
+    this.#failed?.({ code } as GeolocationPositionError);
   }
 
   get listeners(): number {
@@ -49,9 +57,11 @@ class Browser {
 
   #report(): void {
     if (this.lost) return;
+    const position = { coords: { ...this.#place }, timestamp: this.at * 1000 } as GeolocationPosition;
+    this.#known = position;
     for (const [id, { report, once }] of [...this.#listeners]) {
       if (once) this.#listeners.delete(id);
-      report({ coords: { ...this.#place }, timestamp: this.at * 1000 } as GeolocationPosition);
+      report(position);
     }
   }
 }
@@ -59,8 +69,9 @@ class Browser {
 function phone() {
   const browser = new Browser();
   const seen: number[] = [];
-  const gps = new Gps({ fix: (fix) => void seen.push(fix.at), problem: () => {} }, browser as unknown as Geolocation);
-  return { browser, gps, seen };
+  const denied: boolean[] = [];
+  const gps = new Gps({ fix: (fix) => void seen.push(fix.at), problem: (no) => void denied.push(no) }, browser as unknown as Geolocation);
+  return { browser, gps, seen, denied };
 }
 
 test("a fix can be had now from a phone that lies still", async () => {
@@ -108,6 +119,28 @@ test("no fix is no fix, and the watch goes on looking", async () => {
   browser.lost = false;
   browser.move(18.95);
   assert.equal(seen.length, 1);
+});
+
+test("two fixes asked for at once leave one watch, and switching off leaves none", async () => {
+  const { browser, gps, seen } = phone();
+  gps.start();
+  await wait(1);
+  browser.at += 60;
+  await Promise.all([gps.now(20), gps.now(20)]);
+  await wait(1);
+  assert.equal(browser.listeners, 1);
+  gps.stop();
+  assert.equal(browser.listeners, 0);
+  const before = seen.length;
+  browser.move(18.95);
+  assert.equal(seen.length, before);
+});
+
+test("an owner who says no is told apart from a fix that failed", () => {
+  const { browser, gps, denied } = phone();
+  gps.start();
+  for (const code of [1, 2, 3]) browser.fail(code); // no permission, no position, no time left
+  assert.deepEqual(denied, [true, false, false]);
 });
 
 test("a phone switched off while it asks stays off", async () => {

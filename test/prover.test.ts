@@ -455,7 +455,37 @@ test("a slow drift is followed over many batches, from where the phone came to r
   assert.deepEqual(glides, [0, 0, 1, 0, 0, 1], "at 150 m and 300 m");
 });
 
+test("a phone saved by an earlier version takes its last reading for where it came to rest", async () => {
+  const pair = await generateDeviceKeyPair();
+  const before = new ProverDevice(await keysFromPair(pair), standIn);
+  before.record(SITE.lat, SITE.lon, T0, { accuracy: 8 });
+  await before.closeBatch();
+  const { rest, ...saved } = structuredClone(before.state);
+  assert.ok(rest && saved.last, "that version kept only the last reading");
+  const phone = new ProverDevice(await keysFromPair(pair), standIn, saved);
+  phone.record(SITE.lat + 400 * NORTH, SITE.lon, T0 + 60, { accuracy: 8, still: true });
+  assert.equal((await phone.closeBatch()).integrity.glides, 1);
+});
+
 // ---------------- site codes ----------------
+
+test("which of its codes a phone opens is a matter of luck, so it doesn't show when it came", async () => {
+  const site = await createDeviceKeys();
+  const zone = { ...SITE, siteKey: site.publicKey };
+  const opened = new Set<number>();
+  for (let n = 0; n < 20; n += 1) {
+    const phone = await ProverDevice.create(standIn);
+    for (const t of [T0 + 60, T0 + 180]) {
+      stay(phone, t, t, 30);
+      phone.accepted((await phone.closeBatch({ code: await makeSiteCode(site, zone.zoneId, t) })).root);
+    }
+    const code = phone.plan(question(), zone)?.site;
+    assert.ok(code && code !== "missing");
+    assert.deepEqual(phone.plan(question(), zone)?.site, code, "but the same one each time");
+    opened.add(code.slot);
+  }
+  assert.deepEqual([...opened].sort(), [slotAt(T0 + 60), slotAt(T0 + 180)]);
+});
 
 test("for a zone with a site key, the phone opens a code it scanned there in the time asked about", async () => {
   const site = await createDeviceKeys();

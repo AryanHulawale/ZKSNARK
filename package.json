@@ -13,6 +13,8 @@
   },
   "scripts": {
     "build": "node scripts/build.ts",
+    "build:vercel": "node --disable-warning=ExperimentalWarning scripts/vercel.ts",
+    "preview:vercel": "node --disable-warning=ExperimentalWarning scripts/previewVercel.ts",
     "bench": "node scripts/bench.ts",
     "pretest": "node scripts/build.ts --if-missing",
     "test": "node --disable-warning=CIRCOMLIBJS_BN128 --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\"",

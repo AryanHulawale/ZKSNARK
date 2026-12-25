@@ -22,6 +22,7 @@ import { waitingFor } from "./standing.ts";
 import { useAudit } from "./useAudit.ts";
 import { Verifiers } from "./Verifiers.tsx";
 import { Zones } from "./Zones.tsx";
+import { enterSpace, hosted, newSpace } from "../shared/space.ts";
 import "./admin.css";
 
 type Phase =
@@ -97,7 +98,7 @@ function Setup({ current, needsCode, onDone }: { current: string | null; needsCo
     <Gate
       title={current ? "Another browser is the admin" : "Set up the admin"}
       foot={
-        needsCode && (
+        needsCode && !hosted && (
           <>
             Get a code on the server's computer with <code>npm run admin -- setup</code>. It works once, for 15 minutes.
           </>
@@ -105,7 +106,9 @@ function Setup({ current, needsCode, onDone }: { current: string | null; needsCo
       }
     >
       <p>The admin decides which zones can be asked about and who may ask, and signs those rules with a key that never leaves its browser.</p>
-      {current ? (
+      {current && hosted ? (
+        <p>This space has an admin already, with the key <Fingerprint of={current} />, in the browser it was made in.</p>
+      ) : current ? (
         <p>
           The admin's key now is <Fingerprint of={current} />, in the browser it was made in. If you take over here, you start from its last zones and
           limits and approve the verifiers again. Phones keep to the rules they have until their owners accept your key.
@@ -113,23 +116,40 @@ function Setup({ current, needsCode, onDone }: { current: string | null; needsCo
       ) : (
         <p>This server has no admin yet.</p>
       )}
-      <form onSubmit={submit}>
-        {needsCode && (
-          <div className="field">
-            <label htmlFor="code">Setup code</label>
-            <input id="code" type="password" autoComplete="off" spellCheck={false} value={code} onChange={(e) => setCode(e.target.value)} />
+      {hosted && needsCode ? (
+        <>
+          <p>If you want zones of your own, start a new space. You leave this one.</p>
+          <div className="actions">
+            <button
+              className="button wide"
+              onClick={() => {
+                enterSpace(newSpace());
+                location.reload();
+              }}
+            >
+              Start a space of my own
+            </button>
           </div>
-        )}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <button className="button wide" type="submit" disabled={(needsCode && !code.trim()) || busy}>
-          {busy && <span className="spinner" />}
-          {current ? "Take over in this browser" : "Make this browser the admin"}
-        </button>
-      </form>
+        </>
+      ) : (
+        <form onSubmit={submit}>
+          {needsCode && (
+            <div className="field">
+              <label htmlFor="code">Setup code</label>
+              <input id="code" type="password" autoComplete="off" spellCheck={false} value={code} onChange={(e) => setCode(e.target.value)} />
+            </div>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <button className="button wide" type="submit" disabled={(needsCode && !code.trim()) || busy}>
+            {busy && <span className="spinner" />}
+            {current ? "Take over in this browser" : "Make this browser the admin"}
+          </button>
+        </form>
+      )}
     </Gate>
   );
 }

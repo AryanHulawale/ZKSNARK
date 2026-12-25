@@ -31,7 +31,7 @@ async function counting(north = 30, others = 6) {
   for (let t = T0; t <= T0 + 300; t += 10) phone.record(SITE.lat + north * NORTH, SITE.lon, t);
   const { root } = await phone.closeBatch();
   phone.accepted(root, 1);
-  const asked = { verifierId: DESK, zone: bareShape(SITE), purpose: PURPOSE, tStart: T0, tEnd: T0 + 299, issuedAt: NOW, closesAt: NOW + 600 };
+  const asked = { verifierId: DESK, zone: bareShape(SITE), purpose: PURPOSE, tStart: T0, tEnd: T0 + 399, issuedAt: NOW, closesAt: NOW + 600 };
   const headcount: OpenHeadcount = { ...(await signHeadcount(desk, asked)), phones: others + 1 };
   const list = [phone.entryFor(root), ...Array.from({ length: others }, (_, i) => BigInt(1000 + i))].map(String);
 
@@ -83,6 +83,14 @@ test("one whose batch isn't on the list isn't counted", async () => {
   const others = w.list.slice(1);
   assert.equal(await w.run({ entries: async () => [...others, "5"] }), "not-listed");
   assert.deepEqual([w.marks.length, w.proved.length], [0, 0]);
+});
+
+test("one with two batches there is counted from the second, if only that is on the list", async () => {
+  const w = await counting();
+  for (let t = T0 + 310; t < T0 + 400; t += 10) w.phone.record(SITE.lat, SITE.lon, t);
+  const second = await w.phone.closeBatch();
+  w.phone.accepted(second.root, 2);
+  assert.equal(await w.run({ entries: async () => [...w.list.slice(1), `${w.phone.entryFor(second.root)}`] }), "counted");
 });
 
 test("a list with too few others to hide among gets no mark", async () => {

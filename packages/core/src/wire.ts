@@ -148,3 +148,8 @@ export type ErasedJson = { ok: true; permissions: number; batches: number; answe
 
 // `root` names the batch a reason is about.
 export type Refusal = { ok: false; reason: string; problem?: string; root?: string };
+
+// On a public website each visitor has a server of their own (apps/api/src/spaces.ts), named
+// by this cookie: 128 random bits, base64url.
+export const SPACE_COOKIE = "qg_space";
+export const SPACE = /^[A-Za-z0-9_-]{22}$/;

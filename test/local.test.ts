@@ -30,6 +30,7 @@ const ELSEWHERE: [string, From][] = [
   ["a page whose address only starts like ours", { headers: { host: "localhost.elsewhere.example" } }],
   ["another machine, through the pages' own server", { headers: { host: "localhost:5173", "x-forwarded-for": "192.168.1.9" } }],
   ["the same, hiding behind a made-up first hop", { headers: { host: "localhost:5173", "x-forwarded-for": "127.0.0.1, 192.168.1.9" } }],
+  ["a hop that only starts like this one", { headers: { host: "localhost:5173", "x-forwarded-for": "127.0.0.1.elsewhere.example" } }],
 ];
 
 test("on the server's own computer the admin page opens without a setup code", async () => {

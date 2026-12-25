@@ -53,7 +53,7 @@ export type AppOptions = {
   server: Server;
   circuitDir?: string; // the circuit build (circuits/build)
   webRoot?: string; // the built web app (apps/web/dist), served at /
-  localAdmin?: boolean; // let a page opened on this computer become the admin without a setup code
+  localAdmin?: boolean | "first"; // let a page opened on this computer become the admin without a setup code; or the first page that asks, wherever it is (spaces.ts)
   door?: Door; // the way in for phones on the same network, worked from this computer
   https?: { key: string; cert: string }; // serve over HTTPS
   logger?: boolean | { level: string };
@@ -499,15 +499,16 @@ export function buildApp(options: AppOptions): FastifyInstance {
 
   // ---------------- the admin console (requests signed by the authorizer's key) ----------------
 
-  const needsCode = (request: FastifyRequest) => !options.localAdmin || !fromThisComputer(request);
+  const needsCode = async (request: FastifyRequest) =>
+    options.localAdmin === "first" ? (await server.authorizer()) !== undefined : !options.localAdmin || !fromThisComputer(request);
 
-  app.get("/api/admin/setup", async (request): Promise<SetupJson> => ({ needsCode: needsCode(request) }));
+  app.get("/api/admin/setup", async (request): Promise<SetupJson> => ({ needsCode: await needsCode(request) }));
 
   // Become the authorizer: with a code from `npm run admin -- setup`, or without one from a
   // page opened on the server's own computer.
   app.post<{ Body: { code?: string; publicKey: string } }>("/api/admin/claim", { schema: { body: BODY.claim } }, async (request, reply) => {
     const { code, publicKey } = request.body;
-    if (code === undefined && !needsCode(request)) return outcome(reply, await server.claimHere(publicKey));
+    if (code === undefined && !(await needsCode(request))) return outcome(reply, await server.claimHere(publicKey));
     return outcome(reply, await server.claim(code ?? "", publicKey));
   });
 

@@ -2,7 +2,7 @@
 
 import { lazy, type ComponentType } from "react";
 import type { IconName } from "../shared/icons.ts";
-import { onThisComputer } from "../shared/server.ts";
+import { canInvite } from "../shared/server.ts";
 
 export type Part = { to: string; name: string; short?: string; icon: IconName }; // `short` for the bar at the foot of a phone's screen
 export type Screen = Part & { what: string; group: "Apps" | "Tools"; View: ComponentType; parts?: readonly Part[]; here?: () => boolean };
@@ -124,7 +124,7 @@ export const SCREENS: readonly Screen[] = [
     icon: "qr",
     group: "Tools",
     what: "Open this app on a phone nearby by scanning a code.",
-    here: onThisComputer,
+    here: canInvite,
     View: view(async () => (await import("../connect/ConnectScreen.tsx")).ConnectScreen),
   },
 ];

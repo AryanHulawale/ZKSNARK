@@ -16,7 +16,8 @@ import { api, describe, get, httpProblem } from "../shared/http.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { loadOrMakeKeys } from "../shared/keyring.ts";
 import { QrCode } from "../shared/QrCode.tsx";
-import { onThisComputer } from "../shared/server.ts";
+import { canInvite } from "../shared/server.ts";
+import { currentSpace, hosted } from "../shared/space.ts";
 import { needSecurePage, openStorage } from "../shared/storage.ts";
 import { useStayAwake } from "../shared/stayAwake.ts";
 import { serverNow, syncClock } from "../shared/time.ts";
@@ -129,7 +130,7 @@ function Waiting({ of, name, problem, onRename }: { of: string; name: string; pr
         />
       ) : (
         <div className="actions">
-          {onThisComputer() && (
+          {canInvite() && (
             <Link className="button" to="/admin/zones">
               Open the admin's zones
             </Link>
@@ -180,7 +181,7 @@ function Linked({ keys, zones }: { keys: DeviceKeys; zones: RegisteredZone[] }) 
   }, []);
   useEffect(() => {
     let current = true;
-    void makeSiteCode(keys, zone.zoneId, slot * SLOT_SECONDS).then((code) => current && setLink({ slot, text: siteCodeLink(origin, code) }));
+    void makeSiteCode(keys, zone.zoneId, slot * SLOT_SECONDS).then((code) => current && setLink({ slot, text: siteCodeLink(origin, code, hosted ? currentSpace() : undefined) }));
     return () => void (current = false);
   }, [keys, zone.zoneId, slot, origin]);
   useStayAwake();

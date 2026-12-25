@@ -7,7 +7,7 @@ import { bareShape, type Shape } from "#core/geo.ts";
 import type { HeadcountsJson, HeadcountView, ResultJson } from "#core/wire.ts";
 import type { Snapshot } from "../phone/engine.ts";
 import { Link } from "../router.tsx";
-import { nameOf, provedText } from "../shared/answerText.ts";
+import { nameOf, provedText, whyDenied } from "../shared/answerText.ts";
 import { across, clock, coords, headcountReason, plural, reasonText, REFUSED, sizeText } from "../shared/format.ts";
 import { api, describe, httpProblem } from "../shared/http.ts";
 import { Icon } from "../shared/Icon.tsx";
@@ -444,10 +444,10 @@ function Corner({ college, phone, story, guesses }: { college: College; phone: C
 const round = (degrees: number) => Math.round(degrees * 1e6) / 1e6;
 
 function verdict(result: ResultJson, zones: College["registry"]["zones"], name: string): string {
-  const { state, answeredZone, refusal } = result;
+  const { state, answeredZone, refusal, assurance, issuedAt } = result;
   if ((state === "proved" || state === "denied") && answeredZone) {
     const where = nameOf(zones, answeredZone) ?? "That zone";
-    const denied = state === "denied" ? " Even that was denied, because the readings behind it were rated too low." : "";
+    const denied = state === "denied" ? ` Even that proof doesn't count: ${whyDenied(assurance!, issuedAt)}.` : "";
     return `The phone wouldn't answer for that circle. It proved only this: ${provedText(result, zones)}. ${where} is ${sizeText(answeredZone)}.${denied}`;
   }
   if (state === "refused" && refusal) return `The phone refused: ${REFUSED[refusal]}.`;

@@ -20,7 +20,7 @@ function giveUp(problem: string): never {
 
 const { r1cs: _, ...needed } = artifacts("geofence");
 if (![...Object.values(needed), ...CIRCUITS.map((name) => artifacts(name).vkey)].every((file) => existsSync(file))) {
-  giveUp("The circuits aren't built yet: run `npm run build` first (about 10 minutes, once).");
+  giveUp("The circuits aren't built yet: run `npm run build` first (a minute or two, once).");
 }
 
 let store: SqliteStore;

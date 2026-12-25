@@ -26,6 +26,13 @@ function start(): Promise<Engine> {
   return engine;
 }
 
+// A bundled server can't start threads, because their code is no longer in a file of its own.
+// Checking a proof hardly gains from them. snarkjs has no setting for this, but it goes on
+// with an engine it finds here.
+export async function useOneThread(): Promise<void> {
+  (globalThis as { curve_bn128?: unknown }).curve_bn128 = await snarkjs.curves.getCurveFromName("bn128", { singleThread: true });
+}
+
 export async function makeProof(input: CircuitInput, wasm: File, zkey: File): Promise<{ proof: Groth16Proof; publicSignals: PublicSignals }> {
   await start();
   return snarkjs.groth16.fullProve(input, wasm, zkey, undefined, { memorySize: 1 });

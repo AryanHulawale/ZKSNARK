@@ -10,12 +10,16 @@ import { FOUND } from "../apps/web/src/home/found.ts";
 import { HALL, HALL_AT, inHall, keptOn, placeAt, PLAN } from "../apps/web/src/home/plan.ts";
 import { screenPath } from "../apps/web/src/paths.ts";
 import { find } from "../apps/web/src/shell/find.ts";
-import { clock, duration, momentsText, sizeText, spanText } from "../apps/web/src/shared/format.ts";
+import { clock, duration, momentsText, plural, sizeText, spanText } from "../apps/web/src/shared/format.ts";
 import { kindOf, matching } from "../apps/web/src/shared/auditFilter.ts";
-import { entryText } from "../apps/web/src/shared/auditText.ts";
+import { entryText, isAlarming, onRecordText } from "../apps/web/src/shared/auditText.ts";
+import type { AuditEntry } from "../packages/core/src/audit.ts";
 import { KEEP_SECONDS } from "../packages/core/src/keeping.ts";
+import type { LoggedJson, LogReading } from "../packages/core/src/log.ts";
 import { LANGUAGES, NOTICE } from "../apps/web/src/phone/noticeText.ts";
 import { csvOf, fileNameOf, sheetOf } from "../apps/web/src/verifier/sheet.ts";
+import { whyDenied } from "../apps/web/src/shared/answerText.ts";
+import type { Assurance } from "../packages/core/src/integrity.ts";
 import { DAY } from "./helpers.ts";
 
 test("every way of writing a screen's address is the same screen", () => {
@@ -51,6 +55,9 @@ test("sizes and times are said the same way everywhere", () => {
   const t = 1_766_300_000;
   assert.equal(momentsText({ parts: 1, tStart: t, tEnd: t + 899 }), `at some moment from ${clock(t)} to ${clock(t + 899)}`);
   assert.equal(momentsText({ parts: 4, tStart: t, tEnd: t + 3599 }), `in each of 4 stretches of 15 min, from ${clock(t)} to ${clock(t + 3599)}`);
+
+  assert.deepEqual([0, 1, 2].map((n) => plural(n, "phone")), ["0 phones", "1 phone", "2 phones"]);
+  assert.deepEqual([1, 2].map((n) => plural(n, "batch", "batches")), ["1 batch", "2 batches"]);
 });
 
 test("the notice says the same in every language, with the times the server really keeps things", () => {
@@ -76,27 +83,43 @@ test("an attendance sheet says who proved it, and who can't be counted as there"
     asked: [
       { deviceId: "a", queryId: "1" }, { deviceId: "b", queryId: "2" }, { deviceId: "c", queryId: "3" },
       { deviceId: "d", queryId: "4" }, { deviceId: "e", problem: "over-budget" }, { deviceId: "f", queryId: "6" }, { deviceId: "g", queryId: "7" },
+      { deviceId: "h", queryId: "8" }, { deviceId: "i", queryId: "9" }, { deviceId: "j", queryId: "10" },
     ],
   };
   const answers = new Map<string, any>([
     ["1", answer("proved", zone)], ["2", answer("no-proof")], ["3", answer("proved", wider)], ["4", answer("denied", zone)], ["6", answer("waiting")], ["7", answer("proved", zone)],
+    ["8", answer("proved", zone)], ["9", answer("denied", zone)],
   ]);
-  const checks: Record<string, any> = { 1: { state: "valid" }, 3: { state: "valid" }, 4: { state: "valid" }, 7: { state: "invalid", reason: "The proof doesn't verify." } };
+  const checks: Record<string, any> = {
+    1: { state: "valid" }, 3: { state: "valid" }, 4: { state: "valid" }, 7: { state: "invalid", reason: "The proof doesn't verify." }, 8: { state: "checking" },
+  };
   const rows = sheetOf(round, answers, checks, { a: "Asha", b: "=cmd()" });
   assert.deepEqual(rows.map((r) => [r.deviceId, r.name, r.mark]), [
     ["a", "Asha", "present"], ["b", "=cmd()", "no-proof"], ["c", "", "elsewhere"], ["d", "", "denied"], ["e", "", "not-asked"], ["f", "", "waiting"], ["g", "", "not-valid"],
-  ]);
+    ["h", "", "checking"], ["i", "", "checking"], ["j", "", "waiting"],
+  ], "nobody counts as there, or as turned away, before this browser has checked the answer itself");
   assert.equal(rows[2].wider, wider);
 
   const [head, ...lines] = csvOf(round, rows, (r) => `${r.mark}, said "plainly"`).trim().split("\r\n");
   assert.equal(head, "Name,Phone,Result,Zone,From,To,For,Rating");
-  assert.equal(lines.length, 7);
+  assert.equal(lines.length, 10);
   assert.match(lines[0], /^Asha,a,"present, said ""plainly""",Library,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,Attendance,High 100$/);
   assert.match(lines[1], /^'=cmd\(\),b,/, "a spreadsheet would run it as a formula");
 
   // The file is named for the same day as its rows, also just after midnight.
   const late = { ...round, zoneName: "Hall B, 2nd floor", tEnd: new Date(2026, 11, 24, 0, 39).getTime() / 1000 };
   assert.equal(fileNameOf(late), "attendance-hall-b-2nd-floor-2026-12-24.csv");
+});
+
+test("a proof that doesn't count says what it was that told against it", () => {
+  const lowNearby = { root: "1", tFrom: 10, tTo: 20, level: "low" };
+  const why = (given: object) => whyDenied({ score: 100, level: "high", findings: [], gate: "proceed", taintedBy: null, stepUp: null, site: null, ...given } as Assurance, 5);
+  assert.match(why({ score: 0, level: "low", gate: "deny" }), /^the readings behind it were rated Low$/);
+  assert.match(why({ taintedBy: lowNearby }), /^other readings .* within an hour .* rated Low$/, "its own were rated High");
+  assert.match(why({ score: 70, level: "medium", gate: "step-up" }), /^the readings behind it were rated Medium, and no .* fresh fix/);
+  assert.match(why({ score: 70, level: "medium", gate: "step-up", stepUp: lowNearby }), /and no good fresh fix/, "one came, but it was no better");
+  assert.match(why({ site: "missing" }), /^it had no code from the screen/);
+  assert.match(why({ score: 70, level: "medium", gate: "step-up", stepUp: { ...lowNearby, level: "high" }, site: "missing" }), /^it had no code/, "the fresh fix was good");
 });
 
 test("the phone on the start page's plan is in the hall exactly when the circuit would say so", () => {
@@ -147,6 +170,7 @@ test("the Go to box finds a screen by the start of its name before anything else
   assert.deepEqual(found("Admin  zones"), ["/admin/zones"]);
   assert.deepEqual(found("zones"), ["/admin/zones", "/admin"]);
   assert.deepEqual(found("xyz"), []);
+  assert.deepEqual(find([...places].reverse(), "ph").map((p) => p.to), ["/phone", "/connect", "/phone/privacy", "/admin"], "whatever order they are listed in");
 });
 
 test("the admin sees at a glance how each verifier stands", () => {
@@ -177,6 +201,7 @@ test("the audit log can be narrowed to one kind of entry, and to words in it", (
   assert.deepEqual(seqs("permissions"), [3, 8]);
   assert.deepEqual(seqs("rules"), [1, 2]);
   assert.deepEqual(seqs("all", "  ABOUT ans "), [5]);
+  assert.deepEqual(seqs("all", "entry batch"), [9], "in capitals or not, on either side");
   assert.deepEqual(seqs("rules", "answer"), []);
   assert.equal(kindOf("something new"), "all", "an entry of a type this page doesn't know is still under everything");
 });
@@ -195,6 +220,34 @@ test("the audit log calls a registered zone by its name, and says where any othe
   const answer = { state: "proved", rating: { level: "high", score: 100 } };
   assert.match(words("answer", { ...answer, zoneId: "zone-1" }), /answered Attendance desk: proved, for Library, rated High 100\.$/);
   assert.match(words("answer", { ...answer, zoneId: "zone-9" }), /proved, for zone zone-9, rated High 100\.$/, "a zone that was taken away since");
+});
+
+test("the audit log says how it ended, whoever reads it", () => {
+  const words = (type: AuditEntry["type"], details: object, { phone, own = false }: { phone?: AuditEntry["phone"]; own?: boolean } = {}) =>
+    entryText({ seq: 1, time: DAY, type, details: JSON.stringify({ verifierId: "desk", ...details }), prevHash: "", hash: "", phone }, () => "Attendance desk", [], own);
+  const phone = { deviceId: "phone-number-one", salt: "" };
+  assert.equal(words("answer", { state: "no-proof" }, { phone }), "Attendance desk got no proof from phone phone-…-one.");
+  assert.equal(words("answer", { state: "no-proof" }, { phone, own: true }), "Attendance desk got no proof from this phone.");
+  assert.equal(words("answer", { state: "no-proof" }), "Attendance desk got no proof from a phone no longer on record.");
+  assert.equal(words("counted", { count: null }), "Attendance desk's headcount closed: too few phones to say how many.");
+  assert.equal(words("counted", { count: 6 }), "Attendance desk's headcount closed: at least 6 phones.");
+  assert.match(words("refusal", { reason: "over-budget", headcountId: "h" }), /a headcount from Attendance desk: the organisation's headcounts for the day/);
+  assert.match(words("refusal", { reason: "over-budget" }, { phone }), /a question from Attendance desk about phone phone-…-one: the organisation's questions about that phone/);
+  assert.equal(words("consent", { action: "revoke", closed: ["q"] }, { phone, own: true }), "You stopped Attendance desk asking, which closed 1 open question.");
+});
+
+test("a log is alarming when the server went back on it, not when it can't be checked", () => {
+  const reading = (problem: LogReading["problem"]) => isAlarming({ problem } as LogReading);
+  for (const problem of ["rewritten", "bad-signature", "changed", "missing"] as const) assert.equal(reading(problem), true, problem);
+  for (const problem of [null, "no-key", "other-key", "old"] as const) assert.equal(reading(problem), false, String(problem));
+});
+
+test("a receipt says whether the phone's batch was on record before the question", () => {
+  const place = (seq: number) => ({ seq }) as LoggedJson["question"];
+  const text = (batches: number[]) => onRecordText({ question: place(5), batches: batches.map(place) } as LoggedJson);
+  assert.equal(text([4]), "The phone's batch was on record before the question, which is entry 5 of the server's log.");
+  assert.equal(text([]), "The question is entry 5 of the server's log.");
+  assert.equal(text([7]), text([]), "a batch that came after it says nothing about before");
 });
 
 test("a batch with one reading has a moment, not a span", () => {

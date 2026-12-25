@@ -490,6 +490,12 @@ input[type="range"]:hover::-webkit-slider-thumb {
   border-top: 1px solid var(--rule);
 }
 
+/* Some rows light up under the pointer: the last one ends where the panel does. */
+.card > .rows:last-child > li:last-child {
+  overflow: clip;
+  border-radius: 0 0 calc(var(--round-card) - 1px) calc(var(--round-card) - 1px);
+}
+
 /* ---- tables ---- */
 
 .table-scroll {

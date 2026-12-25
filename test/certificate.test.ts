@@ -36,11 +36,29 @@ test("it can vouch for a web server and for no other certificate, for a little o
   assert.ok(to - from <= 398 * DAY && to - NOW > 300 * DAY, "phones refuse one that lasts longer than 398 days");
 });
 
-test("two certificates share neither a key nor a number", () => {
-  const [a, b] = [1, 2].map(() => new X509Certificate(makeCertificate(["192.168.0.7"], NOW).cert));
-  assert.notEqual(a.serialNumber, b.serialNumber);
-  assert.notEqual(a.fingerprint256, b.fingerprint256);
-  assert.ok(!a.publicKey.equals(b.publicKey));
+test("it says itself that it may not vouch for others", () => {
+  const { raw } = new X509Certificate(makeCertificate(["192.168.0.7"], NOW).cert);
+  // Basic constraints (2.5.29.19), critical, and nothing in them: so not an authority.
+  assert.ok(raw.includes(Buffer.from("0603551d130101ff04023000", "hex")));
+  // Key usage (2.5.29.15), critical: one bit, for signing data.
+  assert.ok(raw.includes(Buffer.from("0603551d0f0101ff040403020780", "hex")));
+});
+
+test("two certificates share neither a key nor a number, and no number is below zero", () => {
+  const made = Array.from({ length: 12 }, () => new X509Certificate(makeCertificate(["192.168.0.7"], NOW).cert));
+  const marks = [(c: X509Certificate) => c.serialNumber, (c: X509Certificate) => c.fingerprint256, (c: X509Certificate) => String(c.publicKey.export({ type: "spki", format: "pem" }))];
+  for (const mark of marks) assert.equal(new Set(made.map(mark)).size, made.length);
+  for (const { serialNumber } of made) assert.match(serialNumber, /^[4-7][0-9A-F]{31}$/);
+});
+
+test("it can hold however many addresses this computer has", () => {
+  // Each one makes it longer, past the sizes that DER writes in one byte, in two and in three.
+  for (let n = 0; n <= 60; n += 1) {
+    const addresses = Array.from({ length: n }, (_, i) => `10.0.0.${i + 1}`);
+    const read = new X509Certificate(makeCertificate(addresses, NOW).cert);
+    assert.ok(read.verify(read.publicKey), `${n} addresses`);
+    assert.ok(addresses.every((address) => read.checkIP(address)), `${n} addresses`);
+  }
 });
 
 test("dates past 2049 are written the other way X.509 has", () => {
@@ -83,6 +101,29 @@ test("it is kept and used again, so that a phone warns its owner once", () => {
 
     writeFileSync(file, "{ not json");
     assert.equal(new X509Certificate(keptCertificate(file, ["192.168.0.9"], NOW).cert).checkIP("192.168.0.9"), "192.168.0.9", "a damaged file is replaced");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("a kept one is replaced before it runs out, and if it can't be used now", () => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), "queryguard-cert-"));
+  const file = path.join(folder, "not", "there", "yet", "certificate.json");
+  const at = (time: number) => keptCertificate(file, ["192.168.0.7"], time);
+  try {
+    const first = at(NOW);
+    assert.equal(at(NOW + 365 * DAY).cert, first.cert);
+    const second = at(NOW + 367 * DAY);
+    assert.notEqual(second.cert, first.cert, "it has less than a month to go");
+
+    const third = at(NOW);
+    assert.notEqual(third.cert, second.cert, "this computer's clock was put back, to before it was made");
+
+    const other = makeCertificate(["192.168.0.7"], NOW);
+    writeFileSync(file, JSON.stringify({ ...third, key: other.key }));
+    const { key, cert } = at(NOW);
+    assert.notEqual(cert, third.cert, "the key in the file is another one's");
+    assert.ok(new X509Certificate(cert).checkPrivateKey(createPrivateKey(key)));
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

@@ -7,8 +7,8 @@
 // measures the real rules, not a copy of them.
 //
 // Two things differ from a real phone:
-//   - the proof is a stand-in. A real one takes about a second to make, and who is told yes
-//     or no doesn't depend on it;
+//   - the proof is a stand-in. A real one takes about a third of a second to make, and who is
+//     told yes or no doesn't depend on it;
 //   - a limit can be switched off, to measure what it adds.
 //
 // "peeking" is a guard we did NOT build. It looks at the true answer first, and refuses only
