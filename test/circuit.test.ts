@@ -6,10 +6,10 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { encodePoint, shapeWith, type Shape } from "../packages/core/src/geo.ts";
 import { hashLeaf, buildTree, merkleProof, type Sample } from "../packages/core/src/merkle.ts";
-import { circuitInput, publicSignals, type Claim } from "../packages/core/src/circuit.ts";
+import { CIRCUITS, circuitInput, publicSignals, type Claim } from "../packages/core/src/circuit.ts";
 import { TREE_DEPTH } from "../packages/core/src/params.ts";
 import { prove, verify, shutdown } from "../packages/core/src/zk.ts";
-import { ensureArtifacts } from "../scripts/build.ts";
+import { compilerArgs, ensureArtifacts } from "../scripts/build.ts";
 
 const SITE = { lat: 18.921984, lon: 72.834654 }; // zone centre
 const area: Shape = { ...SITE, radiusMetres: 100 };
@@ -46,6 +46,11 @@ before(async () => {
 });
 
 after(shutdown);
+
+// On Linux circom2 takes "../x" for "x". On Windows it doesn't, so only this notices.
+test("the compiler is never sent outside its own folder", () => {
+  for (const name of CIRCUITS) for (const arg of compilerArgs(name)) assert.ok(!arg.includes("..") && !/^([/\\]|[A-Z]:)/i.test(arg), arg);
+});
 
 test("a committed sample inside the zone and window gives a proof the verifier accepts", async () => {
   const { proof, publicSignals: made } = await prove(inputFor(0));

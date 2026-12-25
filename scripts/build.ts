@@ -7,7 +7,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as snarkjs from "snarkjs";
@@ -29,13 +29,18 @@ function run(cmd: string, args: string[], cwd: string): Promise<void> {
   });
 }
 
+// circom2 can only write its outputs when the .circom file is in its working directory, so it
+// runs in circuits/. On Linux it can't read anything above that either (it takes "../x" for
+// "x"), so it gets a copy of circomlib in there.
+const LIBRARY = path.join(BUILD_DIR, "library");
+export const compilerArgs = (name: CircuitName) => [`${name}.circom`, ...OPTIONS, "-o", "build", "-l", "build/library"];
+
 async function compile(name: CircuitName): Promise<void> {
   await mkdir(BUILD_DIR, { recursive: true });
   // circom2 never finishes if the folder it writes the witness program to is already there.
   await rm(path.join(BUILD_DIR, `${name}_js`), { recursive: true, force: true });
-  // circom2 (the WebAssembly build of circom) can only write its outputs when the
-  // .circom file is in its working directory, so run it from circuits/.
-  await run(process.execPath, ["../node_modules/circom2/cli.js", `${name}.circom`, ...OPTIONS, "-o", "build", "-l", "../node_modules"], SOURCES);
+  await cp(path.join(ROOT, "node_modules/circomlib/circuits"), path.join(LIBRARY, "circomlib/circuits"), { recursive: true });
+  await run(process.execPath, ["../node_modules/circom2/cli.js", ...compilerArgs(name)], SOURCES);
 }
 
 // The part of the setup every circuit shares. It takes minutes, so it is kept.

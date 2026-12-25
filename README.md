@@ -198,7 +198,7 @@ for a courier with 14 stops a day, who runs into the daily limit.
 
 ## Tests
 
-`npm test` runs 650 tests in about a minute, and `npm run lab:test` another 111. They make real
+`npm test` runs 651 tests in about a minute, and `npm run lab:test` another 111. They make real
 proofs and try to break every rule. To see whether they would notice a mistake, we put 565 mistakes
 into the code, one at a time. Every one made a test fail.
 
