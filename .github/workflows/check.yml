@@ -38,9 +38,11 @@ jobs:
       - run: npm run build:web
       - run: npm test
 
+  # On Windows for its fonts: the figures are laid out for them, and their tests check that
+  # every word fits.
   lab:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
