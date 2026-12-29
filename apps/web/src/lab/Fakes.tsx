@@ -1,5 +1,6 @@
 // Fake locations, and honest phones on a bad day, against the integrity checks and the gate.
 
+import { capital } from "../shared/format.ts";
 import { Note, PageHead } from "../shared/ui.tsx";
 import { Legend, Parts, Share } from "./charts.tsx";
 import { GUARD, LESS, NOTHING, STOPPED } from "./colours.ts";
@@ -42,7 +43,7 @@ function Claims({ honest, title }: { honest: boolean; title: string }) {
             .map((s) => (
               <tr key={s.scenario}>
                 <td>
-                  {s.scenario[0].toUpperCase() + s.scenario.slice(1)}
+                  {capital(s.scenario)}
                   {against(s) && <span className="sub">{against(s)}</span>}
                 </td>
                 <td>

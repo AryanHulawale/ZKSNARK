@@ -1,40 +1,10 @@
 // Every screen of the app, with its parts. A screen's code is loaded when it is first opened.
 
 import { lazy, type ComponentType } from "react";
-import type { IconName } from "../shared/icons.ts";
 import { canInvite } from "../shared/server.ts";
+import { ADMIN_PARTS, DEVELOPER_PARTS, INDUSTRY_PARTS, LAB_PARTS, PHONE_PARTS, VERIFIER_PARTS, type Part } from "./places.ts";
 
-export type Part = { to: string; name: string; short?: string; icon: IconName }; // `short` for the bar at the foot of a phone's screen
 export type Screen = Part & { what: string; group: "Apps" | "Tools"; View: ComponentType; parts?: readonly Part[]; here?: () => boolean };
-
-export const PHONE_PARTS: readonly Part[] = [
-  { to: "/phone", name: "Questions", icon: "ask" },
-  { to: "/phone/privacy", name: "Privacy", icon: "hidden" },
-  { to: "/phone/records", name: "Records", icon: "log" },
-];
-
-export const VERIFIER_PARTS: readonly Part[] = [
-  { to: "/verifier", name: "Ask a phone", icon: "ask" },
-  { to: "/verifier/attendance", name: "Attendance", icon: "verified" },
-  { to: "/verifier/headcount", name: "Headcount", icon: "count" },
-  { to: "/verifier/history", name: "History", icon: "log" },
-];
-
-export const ADMIN_PARTS: readonly Part[] = [
-  { to: "/admin", name: "Overview", icon: "home" },
-  { to: "/admin/zones", name: "Zones", icon: "map" },
-  { to: "/admin/verifiers", name: "Verifiers", icon: "people" },
-  { to: "/admin/limits", name: "Limits", icon: "limits" },
-  { to: "/admin/log", name: "Audit log", icon: "log" },
-];
-
-export const LAB_PARTS: readonly Part[] = [
-  { to: "/lab", name: "Overview", icon: "home" },
-  { to: "/lab/attacks", name: "Finding a phone", short: "Attacks", icon: "target" },
-  { to: "/lab/limits", name: "What limits do", short: "Limits", icon: "limits" },
-  { to: "/lab/use", name: "Everyday use", short: "Use", icon: "people" },
-  { to: "/lab/fakes", name: "Fake locations", short: "Fakes", icon: "pin" },
-];
 
 export class NotLoaded extends Error {}
 
@@ -72,7 +42,7 @@ export const SCREENS: readonly Screen[] = [
     name: "Verifier",
     icon: "verified",
     group: "Apps",
-    what: "Ask one phone, take attendance with all of them, or count heads without names.",
+    what: "Ask one phone or all of them, plan rounds ahead, and see who was there.",
     parts: VERIFIER_PARTS,
     View: view(async () => (await import("../verifier/VerifierApp.tsx")).VerifierApp),
   },
@@ -86,11 +56,20 @@ export const SCREENS: readonly Screen[] = [
     View: view(async () => (await import("../admin/AdminApp.tsx")).AdminApp),
   },
   {
+    to: "/industries",
+    name: "Industries",
+    icon: "building",
+    group: "Tools",
+    what: "See what to ask in your line of work, and set this server up for it.",
+    parts: INDUSTRY_PARTS,
+    View: view(async () => (await import("../industries/IndustriesScreen.tsx")).IndustriesScreen),
+  },
+  {
     to: "/demo",
     name: "Live demo",
     icon: "play",
     group: "Tools",
-    what: "A college, a hall and ten phones that make real proofs in this browser.",
+    what: "Pick an industry, and watch its phones make real proofs in this browser.",
     View: view(async () => (await import("../demo/DemoScreen.tsx")).DemoScreen),
   },
   {
@@ -108,6 +87,15 @@ export const SCREENS: readonly Screen[] = [
     group: "Tools",
     what: "Open an answer that somebody saved, and check it again on any computer.",
     View: view(async () => (await import("../check/CheckScreen.tsx")).CheckScreen),
+  },
+  {
+    to: "/developers",
+    name: "Developers",
+    icon: "code",
+    group: "Tools",
+    what: "Ask from your own software, and be told when an answer is in.",
+    parts: DEVELOPER_PARTS,
+    View: view(async () => (await import("../developers/DevelopersScreen.tsx")).DevelopersScreen),
   },
   {
     to: "/lab",

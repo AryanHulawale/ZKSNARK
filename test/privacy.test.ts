@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { encodePoint, isInside, metresBetween, zoneFor } from "../packages/core/src/geo.ts";
-import { NO_PRIVACY, hides, inQuietHours, privatePlace, PRIVATE_RADIUS, quietProblem, type Privacy } from "../packages/core/src/privacy.ts";
+import { NO_PRIVACY, hides, inQuietHours, privatePlace, PRIVATE_RADIUS, quietProblem, recordsAt, type Privacy } from "../packages/core/src/privacy.ts";
 
 const HOME = { lat: 18.922, lon: 72.835 };
 const at = (north: number, east: number, t = 0) => ({ ...encodePoint(HOME.lat + north / 110_700, HOME.lon + east / 105_300), t: BigInt(t) });
@@ -48,4 +48,13 @@ test("quiet hours that never end, or aren't times, are refused", () => {
   assert.equal(quietProblem({ from: 60, to: 120 }), undefined);
   assert.match(quietProblem({ from: 60, to: 60 }) ?? "", /same/);
   for (const bad of [-1, 1440, 1.5, Number.NaN]) assert.match(quietProblem({ from: bad, to: 60 }) ?? "", /time/, `${bad}`);
+});
+
+test("the owner can have nothing recorded in the quiet hours, after work for example", () => {
+  const work: Privacy = { ...NO_PRIVACY, quiet: { from: 18 * 60, to: 9 * 60, off: true } };
+  const at = (hour: number) => Date.UTC(2026, 0, 5, hour) / 1000;
+  assert.deepEqual([8, 9, 17, 18].map((hour) => recordsAt(work, at(hour), 0)), [false, true, true, false]);
+  assert.equal(recordsAt(work, at(4), -330), true, "by the phone's own clock: half past nine in India");
+  assert.equal(recordsAt({ ...work, quiet: { from: 18 * 60, to: 9 * 60 } }, at(20), 0), true, "otherwise they are only kept back");
+  assert.equal(recordsAt(NO_PRIVACY, at(20), 0), true);
 });

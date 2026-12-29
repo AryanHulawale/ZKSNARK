@@ -1,29 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { DeviceKeys } from "#core/device.ts";
 import { receiptFor } from "#core/receipt.ts";
-import type { AccountJson, PhonesJson, ResultJson } from "#core/wire.ts";
+import type { AccountJson, PhonesJson, QueriesJson, ResultJson } from "#core/wire.ts";
 import { Link } from "../router.tsx";
 import { isAlarming } from "../shared/auditText.ts";
 import { saveFile } from "../shared/files.ts";
 import { api, describe, httpProblem } from "../shared/http.ts";
 import { useServer } from "../shared/server.ts";
+import { hosted } from "../shared/space.ts";
 import { Tabs } from "../shared/Tabs.tsx";
 import { serverNow } from "../shared/time.ts";
 import { say } from "../shared/toast.tsx";
 import { Gate, Loading, Note, PageHead } from "../shared/ui.tsx";
 import { useOpenParts } from "../shell/parts.ts";
-import { VERIFIER_PARTS } from "../shell/screens.ts";
+import { VERIFIER_PARTS } from "../shell/places.ts";
 import { usePart } from "../shell/usePart.ts";
 import { Answers } from "./Answers.tsx";
 import { AskForm } from "./AskForm.tsx";
-import { AttendanceTab } from "./AttendanceTab.tsx";
+import { Attendance } from "./Attendance.tsx";
+import { Connect } from "./Connect.tsx";
+import { useDesk } from "./desk.ts";
 import { HeadcountTab } from "./HeadcountTab.tsx";
 import { History } from "./History.tsx";
 import { useOrder } from "./order.ts";
+import { joined } from "./older.ts";
 import { useOwnLog } from "./ownLog.ts";
+import { People } from "./People.tsx";
+import { Reports } from "./Reports.tsx";
 import { fetchEdition, fetchRules, type Rules } from "./rules.ts";
+import { Schedule } from "./Schedule.tsx";
 import { auth, sendKey, signIn, type Session } from "./session.ts";
-import { loadNames, saveNames, type Names } from "./sheet.ts";
 import { makeSigner } from "./signer.ts";
 import { Account, Blocked, standingOf } from "./Standing.tsx";
 import { useChecks } from "./useChecks.ts";
@@ -33,12 +39,20 @@ import "./verifier.css";
 const TOKEN_KEY = "queryguard-verifier-token";
 const NO_PHONES: PhonesJson = { budget: 0, devices: [], registryVersion: null };
 const HISTORY = "/verifier/history";
+const PEOPLE = "/verifier/people";
+const CONNECT = "/verifier/connect";
+const FOR_GUESTS = VERIFIER_PARTS.filter((p) => p.to !== CONNECT);
+const ALWAYS_OPEN = [HISTORY, PEOPLE, CONNECT]; // also before the admin's first approval
 
 const HEADS: Record<string, [title: string, about: string]> = {
   "/verifier": ["Ask a phone", "It proves that it was there, or sends no proof. You never receive its location."],
-  "/verifier/attendance": ["Attendance", "Ask every phone that lets you the same question, and keep a sheet of who proved it."],
+  "/verifier/attendance": ["Attendance", "Ask many phones the same question at once, and keep a sheet of who proved it."],
+  "/verifier/schedule": ["Schedule", "Plan who should be where. Their phones are asked by themselves when the time is over."],
+  [PEOPLE]: ["People", "Who you ask about, and whose phone is whose. Their names never reach the server."],
+  "/verifier/reports": ["Reports", "How often each person was there, and whether a phone proved it or you marked it by hand."],
   "/verifier/headcount": ["Headcount", "Learn at least how many phones were in a zone, and never which ones."],
   [HISTORY]: ["History", "Your part of the server's audit log. It leaves out other verifiers' entries, so the numbers skip."],
+  [CONNECT]: ["Connect", "Have your own systems told when an answer is in, or let them ask."],
 };
 
 export function VerifierApp() {
@@ -131,10 +145,10 @@ export function Dashboard(props: { session: Session; guest?: boolean; onSession:
   const [rules, setRules] = useState<Rules | null>(null);
   const [allowed, setAllowed] = useState(NO_PHONES);
   const [results, setResults] = useState<ResultJson[] | null>(null);
+  const [older, setOlder] = useState<string | null>(null); // where the answers before these begin
   const answers = results ?? NONE;
   const checks = useChecks(answers, keys);
   const orders = useOrder(token, verifierId, answers, checks);
-  const [names, setNames] = useState<Names>({});
   const [focus, setFocus] = useState<string | null>(null);
   const { up } = useServer();
   const [problem, setProblem] = useState<string | null>(null);
@@ -147,7 +161,7 @@ export function Dashboard(props: { session: Session; guest?: boolean; onSession:
       const [account, devices, asked] = await Promise.all([
         api<AccountJson>("GET", "/api/me", { headers }),
         api<PhonesJson>("GET", "/api/devices", { headers }),
-        api<{ queries: ResultJson[] }>("GET", "/api/queries", { headers: tag.current ? { ...headers, "if-none-match": tag.current } : headers }),
+        api<QueriesJson>("GET", "/api/queries", { headers: tag.current ? { ...headers, "if-none-match": tag.current } : headers }),
       ]);
       const statuses = [account.status, devices.status, asked.status];
       if (statuses.includes(401)) return onSignOut();
@@ -160,7 +174,9 @@ export function Dashboard(props: { session: Session; guest?: boolean; onSession:
       setMe(account.body);
       setAllowed(devices.body);
       if (asked.status === 200) {
-        setResults(asked.body.queries);
+        const { queries, next } = asked.body;
+        setResults((before) => joined(queries, before, next !== null));
+        if (tag.current === null || next === null) setOlder(next);
         tag.current = asked.tag;
       }
       setProblem(null);
@@ -175,21 +191,27 @@ export function Dashboard(props: { session: Session; guest?: boolean; onSession:
     return () => clearInterval(timer);
   }, [load]);
 
-  useEffect(() => {
-    void loadNames(verifierId).then(setNames);
-  }, [verifierId]);
+  async function showOlder() {
+    try {
+      const { status, body } = await api<QueriesJson>("GET", `/api/queries?before=${older}`, { headers: auth(token) });
+      if (status !== 200) throw new Error(httpProblem(status));
+      setResults((now) => [...(now ?? []), ...body.queries]);
+      setOlder(body.next);
+    } catch (e) {
+      setProblem(describe(e));
+    }
+  }
+
+  const standing = rules && standingOf(me, keys, rules);
+  const registry = rules?.registry ?? null;
+  const desk = useDesk(verifierId, { token, keys, registry, allowed: allowed.devices, phones: allowed, may: standing?.may ?? false, results, onSignOut });
+  const { names } = desk;
 
   // The phones with names first, in the order of their names.
   const phones = useMemo<PhonesJson>(() => {
     const place = ({ deviceId }: { deviceId: string }) => names[deviceId] || "\uffff";
     return { ...allowed, devices: [...allowed.devices].sort((a, b) => place(a).localeCompare(place(b))) };
   }, [allowed, names]);
-
-  function rename(deviceId: string, name: string) {
-    const next = { ...names, [deviceId]: name };
-    setNames(next);
-    void saveNames(verifierId, next);
-  }
 
   async function sendIn(useKeys: () => Promise<DeviceKeys>) {
     try {
@@ -225,19 +247,18 @@ export function Dashboard(props: { session: Session; guest?: boolean; onSession:
   // Read at once when something happens only while it shows; once a minute does otherwise.
   const stamp = part === HISTORY ? `${answers.length} ${answered} ${allowed.devices.length}` : "";
   const ownLog = useOwnLog(token, rules !== null, rules?.registry?.logKey, answers, stamp);
-  if (!rules || !results) return problem ? <NotLoaded problem={problem} /> : <Loading>Opening the dashboard…</Loading>;
+  if (!rules || !standing || !results) return problem ? <NotLoaded problem={problem} /> : <Loading>Opening the dashboard…</Loading>;
 
-  const { registry } = rules;
-  const standing = standingOf(me, keys, rules);
   const mayAsk = standing.may;
   const tools = { token, me, keys, registry, mayAsk, onSignOut };
+  const deskTools = { me, registry, phones, desk, mayAsk, results: answers, checks };
   const [title, about] = HEADS[part];
-  // Until the first approval there is nothing to do here but wait for it.
-  const waiting = !mayAsk && answers.length === 0 && part !== HISTORY;
+  // Until the first approval there is nothing to do here but wait for it, and to draw up a list.
+  const waiting = !mayAsk && answers.length === 0 && !ALWAYS_OPEN.includes(part);
   return (
     <main className="page verifier">
-      {guest && <Tabs label="Parts of the dashboard" value={part} tabs={VERIFIER_PARTS.map((p) => [p.to, p.name] as const)} onChange={open} />}
-      <PageHead title={title} actions={<Account standing={standing} rules={rules} me={me} keys={keys} onSignOut={guest ? undefined : onSignOut} />}>
+      {guest && <Tabs label="Parts of the dashboard" value={part} tabs={FOR_GUESTS.map((p) => [p.to, p.name] as const)} onChange={open} />}
+      <PageHead title={title} actions={<Account standing={standing} rules={rules} me={me} keys={keys} onSignOut={guest ? undefined : onSignOut} onCopyLoaded={guest || hosted ? undefined : desk.reload} />}>
         {about}
       </PageHead>
       <div className="stack">
@@ -284,13 +305,16 @@ export function Dashboard(props: { session: Session; guest?: boolean; onSession:
               focus={focus}
               onFocus={setFocus}
               onReceipt={(result) => void saveReceipt(result)}
+              onOlder={older === null ? undefined : showOlder}
             />
           </AskForm>
         )}
-        {part === "/verifier/attendance" && !waiting && (
-          <AttendanceTab {...tools} phones={phones} results={answers} checks={checks} names={names} onRename={rename} onAsked={() => void load()} />
-        )}
+        {part === "/verifier/attendance" && !waiting && <Attendance {...deskTools} />}
+        {part === "/verifier/schedule" && !waiting && <Schedule {...deskTools} />}
+        {part === PEOPLE && <People me={me} phones={phones} desk={desk} />}
+        {part === "/verifier/reports" && !waiting && <Reports {...deskTools} />}
         {part === "/verifier/headcount" && !waiting && <HeadcountTab {...tools} />}
+        {part === CONNECT && <Connect token={token} onSignOut={onSignOut} />}
         {part === HISTORY && <History name={me.name} zones={rules.registry?.zones ?? []} {...ownLog} />}
       </div>
     </main>

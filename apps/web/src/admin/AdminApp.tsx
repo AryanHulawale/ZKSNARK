@@ -1,46 +1,47 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { DeviceKeys } from "#core/device.ts";
-import { changesBetween, draftFrom, nextEdition, type Draft } from "#core/draft.ts";
-import { registryProblem } from "#core/registry.ts";
+import { changesBetween, draftFrom, movedOnto, nextEdition, type Draft } from "#core/draft.ts";
+import { registryProblem, verifyRegistry } from "#core/registry.ts";
 import type { SiteScreen } from "#core/siteScreens.ts";
 import type { AccountJson, RegistryJson } from "#core/wire.ts";
+import { SETUPS } from "../industries/setups.ts";
+import { listed } from "../shared/changes.ts";
 import { Fingerprint } from "../shared/Fingerprint.tsx";
-import { describe } from "../shared/http.ts";
+import { describe, get } from "../shared/http.ts";
 import { useServer } from "../shared/server.ts";
+import { enterSpace, hosted, newSpace } from "../shared/space.ts";
 import { serverNow } from "../shared/time.ts";
 import { say } from "../shared/toast.tsx";
 import { Gate, Loading } from "../shared/ui.tsx";
 import { useOpenParts } from "../shell/parts.ts";
-import { ADMIN_PARTS } from "../shell/screens.ts";
+import { ADMIN_PARTS } from "../shell/places.ts";
 import { usePart } from "../shell/usePart.ts";
 import { AuditLog } from "./AuditLog.tsx";
-import { adminApi, lastEdition, openAuthorizer, publishEdition, saveDraft, savedDraft, takeOver, type Opened } from "./authorizer.ts";
+import { adminApi, currentDraft, lastEdition, openAuthorizer, publishEdition, saveDraft, savedIndustry, startOf, takeOver, type Opened } from "./authorizer.ts";
 import { Limits } from "./Limits.tsx";
 import { Overview } from "./Overview.tsx";
-import { listed, PublishBar } from "./Publish.tsx";
+import { PublishBar } from "./Publish.tsx";
+import { UseRecovery } from "./Recovery.tsx";
 import { waitingFor } from "./standing.ts";
 import { useAudit } from "./useAudit.ts";
 import { Verifiers } from "./Verifiers.tsx";
 import { Zones } from "./Zones.tsx";
-import { enterSpace, hosted, newSpace } from "../shared/space.ts";
 import "./admin.css";
 
 type Phase =
   | { at: "opening" }
   | { at: "failed"; problem: string }
   | Extract<Opened, { at: "setup" }>
-  | (Extract<Opened, { at: "ready" }> & { draft: Draft });
+  | (Extract<Opened, { at: "ready" }> & { draft: Draft; purposes: readonly string[] });
 
-// Two calls at once (React asks twice in development) open it once.
-let opening: Promise<Phase> | undefined;
-const open = () => (opening ??= reallyOpen().finally(() => (opening = undefined)));
+const USUAL_PURPOSES = ["Attendance"]; // for a new verifier, until the admin types others
 
-async function reallyOpen(): Promise<Phase> {
+async function open(): Promise<Phase> {
   try {
     const opened = await openAuthorizer();
     if (opened.at === "setup") return opened;
-    const { rules } = opened;
-    return { ...opened, draft: (await savedDraft(lastEdition(rules))) ?? draftFrom(rules.registry, rules.superseded) };
+    const industry = await savedIndustry();
+    return { ...opened, draft: await currentDraft(opened.rules), purposes: industry ? SETUPS[industry].purposes : USUAL_PURPOSES };
   } catch (error) {
     return { at: "failed", problem: describe(error) };
   }
@@ -70,13 +71,14 @@ export function AdminApp() {
     );
   }
   if (phase.at === "setup") return <Setup current={phase.current} needsCode={phase.needsCode} onDone={load} />;
-  return <Console keys={phase.keys} rules={phase.rules} startWith={phase.draft} />;
+  return <Console keys={phase.keys} rules={phase.rules} startWith={phase.draft} purposes={phase.purposes} onReplaced={load} />;
 }
 
 function Setup({ current, needsCode, onDone }: { current: string | null; needsCode: boolean; onDone: () => void }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [recovering, setRecovering] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -105,13 +107,13 @@ function Setup({ current, needsCode, onDone }: { current: string | null; needsCo
         )
       }
     >
-      <p>The admin decides which zones can be asked about and who may ask, and signs those rules with a key that never leaves its browser.</p>
+      <p>The admin decides which zones can be asked about and who may ask, and signs those rules with a key that only its browser has.</p>
       {current && hosted ? (
         <p>This space has an admin already, with the key <Fingerprint of={current} />, in the browser it was made in.</p>
       ) : current ? (
         <p>
-          The admin's key now is <Fingerprint of={current} />, in the browser it was made in. If you take over here, you start from its last zones and
-          limits and approve the verifiers again. Phones keep to the rules they have until their owners accept your key.
+          The admin's key now is <Fingerprint of={current} />. With its recovery file you go on with it here. If you take over instead, you start from its
+          last zones and limits and approve the verifiers again, and phones keep to the rules they have until their owners accept your key.
         </p>
       ) : (
         <p>This server has no admin yet.</p>
@@ -148,21 +150,29 @@ function Setup({ current, needsCode, onDone }: { current: string | null; needsCo
             {busy && <span className="spinner" />}
             {current ? "Take over in this browser" : "Make this browser the admin"}
           </button>
+          {!hosted && (
+            <button className="button secondary wide" type="button" onClick={() => setRecovering(true)}>
+              Use a recovery file
+            </button>
+          )}
         </form>
       )}
+      {recovering && <UseRecovery current={current} onDone={onDone} onClose={() => setRecovering(false)} />}
     </Gate>
   );
 }
 
-function Console(props: { keys: DeviceKeys; rules: RegistryJson; startWith: Draft }) {
-  const { keys } = props;
+type ConsoleProps = { keys: DeviceKeys; rules: RegistryJson; startWith: Draft; purposes: readonly string[]; onReplaced: () => void };
+
+function Console(props: ConsoleProps) {
+  const { keys, onReplaced } = props;
   const [part] = usePart(ADMIN_PARTS);
-  const [rules, setRules] = useState(props.rules);
-  const [draft, setDraft] = useState(props.startWith);
+  const [{ rules, draft }, setNow] = useState({ rules: props.rules, draft: props.startWith });
   const [accounts, setAccounts] = useState<AccountJson[]>([]);
   const [screens, setScreens] = useState<SiteScreen[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const busy = useRef(false); // the same, at once
 
   const published = rules.registry;
   const audit = useAudit(keys, published);
@@ -171,7 +181,7 @@ function Console(props: { keys: DeviceKeys; rules: RegistryJson; startWith: Draf
   const changes = changesBetween(inForce, draft).map(listed);
   // An edition from before the log was signed.
   if (published && !published.logKey) changes.push({ icon: "key", text: "The key of this server's log added, so that phones and verifiers can check the log themselves" });
-  const start = draftFrom(published, rules.superseded); // what Discard goes back to
+  const start = startOf(rules); // what Discard goes back to
   const edited = changesBetween(start, draft).length > 0;
   const unpublished = useMemo(
     () => new Set(changesBetween(draftFrom(published, null), draft).flatMap((c) => (c.what === "zone" ? [c.item.zoneId] : []))),
@@ -179,11 +189,18 @@ function Console(props: { keys: DeviceKeys; rules: RegistryJson; startWith: Draf
   );
   useOpenParts({ "/admin/verifiers": waitingFor(accounts, draft.verifiers) });
 
+  // What is shown, for what goes on beside it: it may be a moment ahead of the screen.
+  const now = useRef({ rules, draft });
+  const show = useCallback((rules: RegistryJson, draft: Draft) => {
+    now.current = { rules, draft };
+    setNow(now.current);
+  }, []);
+
   const change = (patch: Partial<Draft>) => {
-    const next = { ...draft, ...patch };
+    const next = { ...now.current.draft, ...patch };
     setError(null);
-    setDraft(next);
-    void saveDraft(last, next);
+    show(now.current.rules, next);
+    void saveDraft(lastEdition(now.current.rules), next);
   };
 
   const loadAccounts = useCallback(async () => {
@@ -199,27 +216,46 @@ function Console(props: { keys: DeviceKeys; rules: RegistryJson; startWith: Draf
     }
   }, [keys]);
 
+  // Another browser may have this key too, from its recovery file. What it publishes shows here,
+  // with this browser's changes on top.
+  const follow = useCallback(async () => {
+    const theirs = await get<RegistryJson>("/api/registry").catch(() => undefined);
+    const { rules, draft } = now.current;
+    if (!theirs || busy.current) return;
+    if (theirs.authorizer !== keys.publicKey) return onReplaced();
+    if (!theirs.registry || theirs.registry.version <= lastEdition(rules)) return;
+    if (!(await verifyRegistry(keys.publicKey, theirs.registry))) return; // said when the console is opened
+    const [before, after] = [startOf(rules), startOf(theirs)];
+    const moved = movedOnto(draft, before, after);
+    show(theirs, moved);
+    void saveDraft(theirs.registry.version, moved);
+    say(`Edition ${theirs.registry.version} came from another browser${changesBetween(before, draft).length > 0 ? ". Your changes are still here" : ""}`);
+  }, [keys, onReplaced, show]);
+
   // New keys arrive as verifiers sign in, and new screens as they are opened.
   useEffect(() => {
-    void loadAccounts();
-    const timer = setInterval(() => void loadAccounts(), 5000);
+    const look = () => void Promise.all([loadAccounts(), follow()]);
+    look();
+    const timer = setInterval(look, 5000);
     return () => clearInterval(timer);
-  }, [loadAccounts]);
+  }, [loadAccounts, follow]);
 
   async function publish(): Promise<boolean> {
+    busy.current = true;
     setPublishing(true);
     setError(null);
     try {
       const edition = await publishEdition(keys, draft, rules);
-      setRules({ authorizer: keys.publicKey, registry: edition, superseded: null });
-      setDraft(draftFrom(edition, null));
+      show({ authorizer: keys.publicKey, registry: edition, superseded: null }, draftFrom(edition, null));
       say(`Edition ${edition.version} published`);
       return true;
     } catch (e) {
       setError(describe(e));
       return false;
     } finally {
+      busy.current = false;
       setPublishing(false);
+      void follow(); // if another edition was in the way, it shows at once
     }
   }
 
@@ -235,6 +271,7 @@ function Console(props: { keys: DeviceKeys; rules: RegistryJson; startWith: Draf
           accounts={accounts}
           credentials={draft.verifiers}
           published={inForce.verifiers}
+          purposes={props.purposes}
           onChange={(verifiers) => change({ verifiers })}
           onAccountsChanged={loadAccounts}
         />

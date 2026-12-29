@@ -10,7 +10,8 @@
 //     nonce and side, the part's time, and a zone from the rules the authorizer signed that
 //     contains the area it asked about (QueryGuard may answer for a wider one).
 // The assurance:
-//   - the rating is what the phone's own signed integrity counts give, for the worst batch;
+//   - the rating is what the phone's own signed integrity counts give, for the worst batch,
+//     with which of them came late;
 //   - a step-up or a blamed batch is one this phone signed, as the server describes it,
 //     and a blamed batch is rated LOW and within an hour of a proof's time;
 //   - for a zone with a site key, the site code is one the site made in that time, from a
@@ -18,8 +19,9 @@
 //   - the outcome, PROVED or DENIED, is the one the gate's rules give for all of that.
 // That the proofs' batches were there before the question, and a step-up's after it, is for
 // checkLogged() to check, once the server has signed that far of its log (log.ts). What stays
-// the server's word is that a site code's batch came while the code was new, and what is
-// missing: a server could leave out a LOW batch nearby, or say that no site code came.
+// the server's word is when a batch came: that one was in time, or a site code's while the
+// code was new. (That one was late, its log can show to be false.) And what is missing: a
+// server could leave out a LOW batch nearby, or say that no site code came.
 
 import type { Groth16Proof } from "snarkjs";
 import { publicSignals } from "./circuit.ts";
@@ -50,7 +52,7 @@ export async function checkAnswer(result: ResultJson, { verifyProof, ownKey, zon
   if (!answeredZone) return refuse("The answer doesn't say which zone it is about.");
   try {
     const question = queryFromJson(result);
-    if (!(await verifyQuestion(ownKey, question))) return refuse("This question isn't one you signed with the key in this browser.");
+    if (!(await verifyQuestion(ownKey, question))) return refuse("This question isn't one that your key signed.");
     if (proofs.length !== question.parts) return refuse("The answer doesn't have one proof for each part of the time you asked about.");
     const zone = zoneOf({ zones: [...zones] }, answeredZone);
     if (!zone) return refuse("The zone it is about isn't in the rules the admin signed.");
@@ -74,7 +76,11 @@ export async function checkAnswer(result: ResultJson, { verifyProof, ownKey, zon
     }
 
     // The assurance, from what the phone signed.
-    const rating = worstOf(parts.map((p) => p.batch.integrity));
+    const { late = [] } = assurance;
+    if (!Array.isArray(late) || !late.every((root) => parts.some((p) => p.batch.root === root))) {
+      return refuse("The batch it calls late isn't behind the answer.");
+    }
+    const rating = worstOf(parts.map(({ batch }) => ({ integrity: batch.integrity, late: late.includes(batch.root) })));
     if (
       assurance.score !== rating.score ||
       assurance.level !== rating.level ||
@@ -125,7 +131,7 @@ export async function checkHeadcount(h: HeadcountResult, { verifyProof, ownKey, 
   const { state, count, marks } = h;
   if (state !== "closed" || count === null || !marks) return refuse("There's no number to check.");
   try {
-    if (!(await verifyHeadcount(ownKey, h))) return refuse("This headcount isn't one you signed with the key in this browser.");
+    if (!(await verifyHeadcount(ownKey, h))) return refuse("This headcount isn't one that your key signed.");
     if (!zoneOf({ zones: [...zones] }, h.zone)) return refuse("The zone it is about isn't in the rules the admin signed.");
     const nullifiers = new Set(marks.map((m) => m.nullifier).filter(isField));
     if (marks.length !== count || nullifiers.size !== count) return refuse("There isn't one mark for each phone counted.");

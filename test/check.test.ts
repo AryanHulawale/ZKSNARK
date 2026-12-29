@@ -244,9 +244,9 @@ test("a result for a question this verifier never signed is refused", async () =
     (r) => void (r.parts = 2),
     (r) => void (r.signature = widened.signature),
   ];
-  for (const change of changes) assert.match(await refusal(tampered(change)), /isn't one you signed/);
+  for (const change of changes) assert.match(await refusal(tampered(change)), /isn't one that your key signed/);
   const verdict = await check(honest, (await createDeviceKeys()).publicKey);
-  assert.ok(!verdict.valid && /isn't one you signed/.test(verdict.reason));
+  assert.ok(!verdict.valid && /isn't one that your key signed/.test(verdict.reason));
 });
 
 test("a proof made for another question is refused: the nonce is this question's own", async () => {

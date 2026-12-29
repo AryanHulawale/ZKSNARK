@@ -18,7 +18,8 @@
 // Each change to consent, questions, answers, headcounts, the registry or the authorizer
 // appends its entry to the audit log in the same step (audit.ts), so neither happens without
 // the other. A question or headcount that runs out gets its entry before whatever is logged
-// next, and so do the batches that came since the last entry.
+// next, and so do the batches that came since the last entry. With the entry that says how a
+// question ended goes the message to its verifier's webhook, if it has one (hooks.ts).
 //
 // No table has a column for a phone's coordinates: the server never receives any. A
 // batch's integrity counts are kept with it, so the gate can find suspicious batches near
@@ -31,8 +32,9 @@ import type { SignedCommitment } from "./commitment.ts";
 import type { Shape } from "./geo.ts";
 import type { Tree } from "./hashTree.ts";
 import { shownCount, type Mark, type SignedHeadcount } from "./headcount.ts";
+import { isoTime, newHookId, type HookEvent } from "./hooks.ts";
 import type { Assurance, Integrity } from "./integrity.ts";
-import { KEEP_SECONDS } from "./keeping.ts";
+import { keepingFor, type Keeping } from "./keeping.ts";
 import { batchText, OWN_ENTRIES } from "./log.ts";
 import { growthPath, inclusionPath, leafOf, makeLogKey, newSalt, nodeOf, rootOf, textHash, treeOver, type LogKey, type Nodes } from "./logbook.ts";
 import type { Query, RefusalReason, RootProof, Side } from "./protocol.ts";
@@ -44,8 +46,8 @@ import type { QueryState } from "./wire.ts";
 export type Device = { deviceId: string; publicKey: string; lastTo: number | null };
 export type NewVerifier = { verifierId: string; name: string; organisation: string; createdAt: number };
 // `publicKey` is the last one its dashboard sent in; the registry says which is approved.
-export type Verifier = NewVerifier & { publicKey: string | null; keyAt: number | null };
-export type ConsentRecord = { deviceId: string; verifierId: string; granted: boolean; time: number; signature: string };
+export type Verifier = NewVerifier & { publicKey: string | null; keyAt: number | null; closedAt: number | null };
+export type ConsentRecord = { deviceId: string; verifierId: string; granted: boolean; time: number; signature: string; invite?: string };
 export type StoredCommitment = SignedCommitment & { seq: number; receivedAt: number };
 export type { QueryState } from "./wire.ts";
 export type StoredQuery = Query & {
@@ -81,6 +83,28 @@ export type StoredHeadcount = Omit<NewHeadcount, "entries"> & { closed: boolean;
 // What erasing a phone deleted, and the answers about it that are kept for those who asked.
 export type Erased = { permissions: number; batches: number; answers: number; until: number | null };
 
+// A verifier's webhook, how it is doing, and how many messages are waiting for it.
+export type Hook = {
+  verifierId: string;
+  url: string;
+  secret: string;
+  madeAt: number;
+  lastAt: number | null; // the last try, and what came of it
+  lastResult: string | null;
+  failingSince: number | null;
+  stoppedAt: number | null;
+  waiting: number;
+};
+export type Message = { id: string; verifierId: string; url: string; secret: string; body: string; tries: number };
+// `nextAt` is when to try again, or null to give the message up. `stop`: the webhook gets no
+// more, now or if nothing has got through for so many seconds when a message is given up.
+// The first that gets through after that, or after an outage, makes everything waiting due.
+export type Tried = { result: string; worked: boolean; nextAt: number | null; stop: "now" | { after: number } };
+
+// Which of a verifier's questions: `limit` of them, asked before the one with this number,
+// about a time that touches this period.
+export type Page = { limit?: number; before?: number; from?: number; to?: number };
+
 export interface Store {
   addDevice(d: { deviceId: string; publicKey: string }): Promise<void>;
   device(deviceId: string): Promise<Device | undefined>; // none once it has been erased
@@ -88,10 +112,11 @@ export interface Store {
   eraseDevice(deviceId: string, now: number): Promise<Erased | undefined>; // the same again if it was erased before
 
   addVerifier(v: NewVerifier, tokenHash: string): Promise<boolean>; // false if the id is taken
-  setToken(verifierId: string, tokenHash: string): Promise<boolean>; // false if there's no such account
+  setToken(verifierId: string, tokenHash: string): Promise<boolean>; // which opens a closed one again; false if there's no such account
+  closeVerifier(verifierId: string, now: number): Promise<boolean>; // the same
   setVerifierKey(verifierId: string, publicKey: string, now: number): Promise<boolean>; // the same
   verifier(verifierId: string): Promise<Verifier | undefined>;
-  verifierByTokenHash(tokenHash: string): Promise<Verifier | undefined>;
+  verifierByTokenHash(tokenHash: string): Promise<Verifier | undefined>; // none if it is closed
   verifiers(): Promise<Verifier[]>;
 
   setSetupCode(codeHash: string, expiresAt: number): Promise<void>; // replaces any code before it
@@ -99,11 +124,12 @@ export interface Store {
   authorizer(): Promise<string | undefined>;
   publishRegistry(r: SignedRegistry, authorizer: string, now: number): Promise<boolean>; // false unless it's the next version
   registry(version?: number): Promise<{ registry: SignedRegistry; authorizer: string } | undefined>; // that edition, or the latest, and who signed it
+  keeping(): Promise<Keeping>; // for how long, by the latest edition
 
   setConsent(c: ConsentRecord, now: number): Promise<"ok" | "stale">;
   consent(deviceId: string, verifierId: string): Promise<ConsentRecord | undefined>;
   consentsOf(deviceId: string): Promise<ConsentRecord[]>;
-  devicesConsentingTo(verifierId: string): Promise<{ deviceId: string; since: number }[]>;
+  devicesConsentingTo(verifierId: string): Promise<{ deviceId: string; since: number; invite: string | null }[]>;
 
   appendCommitment(c: SignedCommitment, receivedAt: number): Promise<{ seq: number } | "overlaps" | "duplicate">;
   commitment(deviceId: string, root: string): Promise<StoredCommitment | undefined>;
@@ -113,7 +139,7 @@ export interface Store {
   addQuery(q: Query, limit: { organisation: string; budget: number }, now: number): Promise<"ok" | "not-allowed" | "repeated" | "over-budget">;
   questionTimes(organisation: string, now: number): Promise<Map<string, number[]>>; // by phone, for the budget
   query(queryId: string): Promise<StoredQuery | undefined>;
-  queriesBy(verifierId: string): Promise<StoredQuery[]>;
+  queriesBy(verifierId: string, page?: Page): Promise<StoredQuery[]>; // newest first
   queriesAbout(deviceId: string): Promise<StoredQuery[]>;
   pendingQueries(deviceId: string, now: number): Promise<StoredQuery[]>;
   closeQuery(queryId: string, update: QueryClose, now: number): Promise<boolean>;
@@ -143,6 +169,15 @@ export interface Store {
   logGrowth(from: number, to: number): Promise<string[]>;
   logPath(seq: number, size: number): Promise<string[]>; // from an entry to the root over the first `size`
   placeOf(deviceId: string, root: string): Promise<{ entry: number; index: number; path: string[] } | undefined>; // where a batch is on record
+
+  setHook(h: { verifierId: string; url: string; secret: string }, now: number): Promise<void>; // in the place of the one before; what is waiting goes to the new one
+  removeHook(verifierId: string): Promise<boolean>; // with what is waiting; false if there was none
+  hook(verifierId: string): Promise<Hook | undefined>;
+  hooksDue(now: number): Promise<string[]>; // the verifiers something is due for, the longest due first
+  messagesDue(verifierId: string, now: number, limit: number): Promise<Message[]>;
+  messageTried(m: Message, now: number, t: Tried): Promise<void>; // nothing changes if the webhook was set again since
+
+  figures(now: number): Promise<Record<string, number>>; // for a monitoring system; quick to work out, however much there is
 }
 
 // Each version of the database is the one before it, changed. One from version 4 on is
@@ -222,6 +257,34 @@ ALTER TABLE queries ADD COLUMN ended_entry INTEGER;      -- and how it ended
 
 UPDATE commitments SET entry = 0;
 UPDATE audit SET device_id = json_extract(details, '$.deviceId');
+`;
+
+const SERVICE_TABLES = `
+ALTER TABLE verifiers ADD COLUMN closed_at INTEGER;  -- its token opens nothing any more
+ALTER TABLE consents ADD COLUMN invite TEXT;         -- which invitation the phone took up (invite.ts)
+CREATE INDEX queries_by_time ON queries (verifier_id, t_end);
+
+-- Where a verifier wants to be told that a question has ended (hooks.ts), and what is still to
+-- be sent there.
+CREATE TABLE hooks (
+  verifier_id   TEXT PRIMARY KEY REFERENCES verifiers (verifier_id),
+  url           TEXT NOT NULL,
+  secret        TEXT NOT NULL,         -- signs what is sent, so a hash of it wouldn't do
+  made_at       INTEGER NOT NULL,
+  last_at       INTEGER,               -- the last try, and what came of it
+  last_result   TEXT,
+  failing_since INTEGER,               -- the first try since one last worked
+  stopped_at    INTEGER                -- given up, until it is set again
+);
+CREATE TABLE deliveries (
+  delivery_id TEXT PRIMARY KEY,
+  verifier_id TEXT NOT NULL REFERENCES hooks (verifier_id) ON DELETE CASCADE,
+  body        TEXT NOT NULL,           -- JSON, signed exactly as written here
+  made_at     INTEGER NOT NULL,
+  tries       INTEGER NOT NULL DEFAULT 0,
+  next_at     INTEGER NOT NULL
+);
+CREATE INDEX deliveries_due ON deliveries (next_at);
 `;
 
 const FIRST_TABLES = `
@@ -330,7 +393,7 @@ CREATE TABLE audit (
 CREATE INDEX audit_by_verifier ON audit (verifier_id, seq);
 `;
 
-const STEPS = [FIRST_TABLES, HEADCOUNT_TABLES, LOG_TABLES]; // to version 4, 5 and 6
+const STEPS = [FIRST_TABLES, HEADCOUNT_TABLES, LOG_TABLES, SERVICE_TABLES]; // to version 4, 5, 6 and 7
 const SCHEMA_VERSION = OLDEST + STEPS.length - 1;
 
 const MOST_UNRECORDED = 1024; // batches waiting for the next entry; more get one of their own
@@ -359,6 +422,7 @@ function toVerifier(row: Row): Verifier {
     createdAt: num(row.created_at),
     publicKey: orNull(row.public_key, str),
     keyAt: orNull(row.key_at, num),
+    closedAt: orNull(row.closed_at, num),
   };
 }
 
@@ -369,6 +433,7 @@ function toConsent(row: Row): ConsentRecord {
     granted: num(row.granted) === 1,
     time: num(row.time),
     signature: str(row.signature),
+    ...(row.invite !== null && { invite: str(row.invite) }),
   };
 }
 
@@ -454,7 +519,7 @@ function toAuditEntry(row: Row): AuditEntry {
 // signed in it has changed form. It is kept under another name, and a new one started.
 export function openStore(file: string): { store: SqliteStore; setAside?: string } {
   const version = existsSync(file) ? versionIn(file) : 0;
-  if (version === 0 || version >= OLDEST) return { store: new SqliteStore(file) };
+  if (version === 0 || version >= OLDEST) return { store: lasting(file) };
   const { dir, name, ext } = path.parse(file);
   const named = (n: number) => path.join(dir, `${name} (version ${version}${n > 1 ? `, ${n}` : ""})${ext}`);
   let n = 1;
@@ -464,8 +529,28 @@ export function openStore(file: string): { store: SqliteStore; setAside?: string
   } catch {
     throw new Error(`${file} is from an earlier version, and another program is using it. Stop that program, then try again.`);
   }
-  return { store: new SqliteStore(file), setAside: named(n) };
+  return { store: lasting(file), setAside: named(n) };
 }
+
+export const WAIT_MS = 5000; // for another program that is writing
+
+// A database file that several programs use at once: the server, and the commands. Reading
+// doesn't wait for writing then, and writing waits its turn instead of failing. What is
+// written is on the disk before anybody hears that it was accepted.
+function lasting(file: string): SqliteStore {
+  const db = new DatabaseSync(file, { timeout: WAIT_MS });
+  try {
+    const store = new SqliteStore(db); // which looks at its version first
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL");
+    return store;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+// Whether this code can use a database of this version, as it is or after bringing it up to date.
+export const isKnownVersion = (version: number) => version >= OLDEST && version <= SCHEMA_VERSION;
 
 function versionIn(file: string): number {
   const db = new DatabaseSync(file);
@@ -482,13 +567,15 @@ export class SqliteStore implements Store {
   readonly #db: DatabaseSync;
   readonly #node: StatementSync;
   #cleanAt = 0; // when to look for old data next
+  #kept: { version: number; keeping: Keeping } | undefined;
 
-  // A file path, ":memory:" (the default, for tests), or an open database.
-  constructor(location: string | DatabaseSync = ":memory:") {
+  // A file path, ":memory:" (the default, for tests), or an open database. `asItIs` is for
+  // only reading one, of any version.
+  constructor(location: string | DatabaseSync = ":memory:", { asItIs = false } = {}) {
     this.#db = typeof location === "string" ? new DatabaseSync(location) : location;
     this.#db.exec("PRAGMA foreign_keys = ON");
     try {
-      this.#bringUpToDate();
+      if (!asItIs) this.#bringUpToDate();
       this.#node = this.#db.prepare("SELECT hash FROM log_nodes WHERE level = ? AND place = ?");
     } catch (error) {
       if (typeof location === "string") this.#db.close();
@@ -507,7 +594,7 @@ export class SqliteStore implements Store {
     }
     this.#transaction(() => {
       for (const step of STEPS.slice(version === 0 ? 0 : version - OLDEST + 1)) this.#db.exec(step);
-      this.#treeForOldLog();
+      if (version < 6) this.#treeForOldLog(); // from then on there is one
       this.#db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     });
   }
@@ -550,7 +637,7 @@ export class SqliteStore implements Store {
       const batches = gone("DELETE FROM commitments WHERE device_id = ? AND needed_until IS NULL");
       gone("DELETE FROM members WHERE device_id = ?");
       const kept = this.#db.prepare("SELECT COUNT(*) AS n, MAX(expires_at) AS last FROM queries WHERE device_id = ?").get(deviceId) as Row;
-      const erased = { permissions, batches, answers: num(kept.n), until: orNull(kept.last, (last) => num(last) + KEEP_SECONDS.answers) };
+      const erased = { permissions, batches, answers: num(kept.n), until: orNull(kept.last, (last) => num(last) + this.#keeping().answers) };
       if (device.erased_at === null) {
         this.#append("erasure", now, { deviceId, permissions, batches, answers: erased.answers });
         this.#db.prepare("UPDATE devices SET erased_at = ? WHERE device_id = ?").run(now, deviceId);
@@ -570,7 +657,13 @@ export class SqliteStore implements Store {
   }
 
   async setToken(verifierId: string, tokenHash: string): Promise<boolean> {
-    const result = this.#db.prepare("UPDATE verifiers SET token_hash = ? WHERE verifier_id = ?").run(tokenHash, verifierId);
+    const result = this.#db.prepare("UPDATE verifiers SET token_hash = ?, closed_at = NULL WHERE verifier_id = ?").run(tokenHash, verifierId);
+    return Number(result.changes) === 1;
+  }
+
+  async closeVerifier(verifierId: string, now: number): Promise<boolean> {
+    const result = this.#db.prepare("UPDATE verifiers SET closed_at = COALESCE(closed_at, ?) WHERE verifier_id = ?").run(now, verifierId);
+    await this.removeHook(verifierId);
     return Number(result.changes) === 1;
   }
 
@@ -585,7 +678,7 @@ export class SqliteStore implements Store {
   }
 
   async verifierByTokenHash(tokenHash: string): Promise<Verifier | undefined> {
-    const row = this.#db.prepare("SELECT * FROM verifiers WHERE token_hash = ?").get(tokenHash) as Row | undefined;
+    const row = this.#db.prepare("SELECT * FROM verifiers WHERE token_hash = ? AND closed_at IS NULL").get(tokenHash) as Row | undefined;
     return row && toVerifier(row);
   }
 
@@ -620,10 +713,28 @@ export class SqliteStore implements Store {
     return this.#transaction(() => {
       const last = this.#db.prepare("SELECT COALESCE(MAX(version), 0) AS version FROM registries").get() as Row;
       if (r.version !== num(last.version) + 1) return false;
+      const longer = keepingFor(r.policy).answers - this.#keeping().answers;
       this.#db.prepare("INSERT INTO registries (version, registry, authorizer) VALUES (?, ?, ?)").run(r.version, JSON.stringify(r), authorizer);
+      // The answers that are there already go by the new rules too, with the batches they rest on.
+      if (longer !== 0) this.#db.prepare("UPDATE commitments SET needed_until = needed_until + ? WHERE needed_until IS NOT NULL").run(longer);
+      if (longer < 0) this.#cleanAt = 0;
       this.#log("registry", now, { version: r.version, zones: r.zones.length, verifiers: r.verifiers.length, signature: r.signature });
       return true;
     });
+  }
+
+  async keeping(): Promise<Keeping> {
+    return this.#keeping();
+  }
+
+  // Read from the latest edition once: it can be long.
+  #keeping(): Keeping {
+    const version = num((this.#db.prepare("SELECT COALESCE(MAX(version), 0) AS n FROM registries").get() as Row).n);
+    if (this.#kept?.version !== version) {
+      const row = this.#db.prepare("SELECT json_extract(registry, '$.policy') AS policy FROM registries WHERE version = ?").get(version) as Row | undefined;
+      this.#kept = { version, keeping: keepingFor(row && json(row.policy)) };
+    }
+    return this.#kept.keeping;
   }
 
   async registry(version?: number): Promise<{ registry: SignedRegistry; authorizer: string } | undefined> {
@@ -643,11 +754,13 @@ export class SqliteStore implements Store {
       if (current && c.time <= num(current.time)) return "stale";
       this.#db
         .prepare(
-          `INSERT INTO consents (device_id, verifier_id, granted, time, signature) VALUES (?, ?, ?, ?, ?)
+          // The invitation it took up lasts until it takes up another, or stops the verifier.
+          `INSERT INTO consents (device_id, verifier_id, granted, time, signature, invite) VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT (device_id, verifier_id) DO UPDATE
-           SET granted = excluded.granted, time = excluded.time, signature = excluded.signature`,
+           SET granted = excluded.granted, time = excluded.time, signature = excluded.signature,
+               invite = CASE WHEN excluded.granted = 1 THEN COALESCE(excluded.invite, invite) END`,
         )
-        .run(c.deviceId, c.verifierId, c.granted ? 1 : 0, c.time, c.signature);
+        .run(c.deviceId, c.verifierId, c.granted ? 1 : 0, c.time, c.signature, c.invite ?? null);
       const closed = c.granted
         ? []
         : (this.#db
@@ -682,11 +795,11 @@ export class SqliteStore implements Store {
     return rows.map(toConsent);
   }
 
-  async devicesConsentingTo(verifierId: string): Promise<{ deviceId: string; since: number }[]> {
+  async devicesConsentingTo(verifierId: string): Promise<{ deviceId: string; since: number; invite: string | null }[]> {
     const rows = this.#db
-      .prepare("SELECT device_id, time FROM consents WHERE verifier_id = ? AND granted = 1 ORDER BY time DESC, device_id")
+      .prepare("SELECT device_id, time, invite FROM consents WHERE verifier_id = ? AND granted = 1 ORDER BY time DESC, device_id")
       .all(verifierId) as Row[];
-    return rows.map((row) => ({ deviceId: str(row.device_id), since: num(row.time) }));
+    return rows.map((row) => ({ deviceId: str(row.device_id), since: num(row.time), invite: row.invite === null ? null : str(row.invite) }));
   }
 
   // ---- batches ----
@@ -731,7 +844,7 @@ export class SqliteStore implements Store {
 
   async batchesOf(deviceId: string): Promise<(StoredCommitment & { keptUntil: number })[]> {
     const rows = this.#db.prepare("SELECT * FROM commitments WHERE device_id = ? ORDER BY seq DESC").all(deviceId) as Row[];
-    return rows.map((row) => ({ ...toCommitment(row), keptUntil: orNull(row.needed_until, num) ?? num(row.received_at) + KEEP_SECONDS.batches }));
+    return rows.map((row) => ({ ...toCommitment(row), keptUntil: orNull(row.needed_until, num) ?? num(row.received_at) + this.#keeping().batches }));
   }
 
   // ---- questions ----
@@ -778,9 +891,12 @@ export class SqliteStore implements Store {
     return row && toStoredQuery(row);
   }
 
-  // The latest 200 questions this verifier asked, newest first.
-  async queriesBy(verifierId: string): Promise<StoredQuery[]> {
-    const rows = this.#db.prepare(`${QUERIES} WHERE q.verifier_id = ? ORDER BY q.seq DESC LIMIT 200`).all(verifierId) as Row[];
+  async queriesBy(verifierId: string, { limit = 200, before, from, to }: Page = {}): Promise<StoredQuery[]> {
+    const tests: [string, number | undefined][] = [["q.seq < ?", before], ["q.t_end >= ?", from], ["q.t_start <= ?", to]];
+    const asked = tests.filter((t): t is [string, number] => t[1] !== undefined);
+    const rows = this.#db
+      .prepare(`${QUERIES} WHERE q.verifier_id = ?${asked.map(([test]) => ` AND ${test}`).join("")} ORDER BY q.seq DESC LIMIT ?`)
+      .all(verifierId, ...asked.map(([, value]) => value), limit) as Row[];
     return rows.map(toStoredQuery);
   }
 
@@ -823,7 +939,7 @@ export class SqliteStore implements Store {
         if (!batch) continue;
         this.#db
           .prepare("UPDATE commitments SET needed_until = MAX(COALESCE(needed_until, 0), ?) WHERE device_id = ? AND root = ?")
-          .run(num(row.expires_at) + KEEP_SECONDS.answers, deviceId, batch.root);
+          .run(num(row.expires_at) + this.#keeping().answers, deviceId, batch.root);
       }
       const entry = this.#log("answer", now, {
         queryId,
@@ -842,7 +958,88 @@ export class SqliteStore implements Store {
   }
 
   #ended(queryId: string, entry: number): void {
-    this.#db.prepare("UPDATE queries SET ended_entry = ? WHERE query_id = ?").run(entry, queryId);
+    const q = this.#db.prepare("UPDATE queries SET ended_entry = ? WHERE query_id = ? RETURNING verifier_id, state").get(entry, queryId) as Row;
+    const state = str(q.state) as QueryState;
+    this.#tell(str(q.verifier_id), entry, "question.ended", { queryId, state: state === "waiting" ? "no-proof" : state });
+  }
+
+  // ---- webhooks ----
+
+  // Write down what a verifier's own system is to be told of this entry, if it has a webhook.
+  #tell<T extends HookEvent["type"]>(verifierId: string, entry: number, type: T, data: Extract<HookEvent, { type: T }>["data"]): void {
+    if (!this.#db.prepare("SELECT 1 FROM hooks WHERE verifier_id = ? AND stopped_at IS NULL").get(verifierId)) return;
+    const time = num((this.#db.prepare("SELECT time FROM audit WHERE seq = ?").get(entry) as Row).time);
+    this.#db
+      .prepare("INSERT INTO deliveries (delivery_id, verifier_id, body, made_at, next_at) VALUES (?, ?, ?, ?, ?)")
+      .run(newHookId(), verifierId, JSON.stringify({ type, timestamp: isoTime(time), data }), time, time);
+  }
+
+  async setHook({ verifierId, url, secret }: { verifierId: string; url: string; secret: string }, now: number): Promise<void> {
+    this.#db
+      .prepare(
+        `INSERT INTO hooks (verifier_id, url, secret, made_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (verifier_id) DO UPDATE SET url = excluded.url, secret = excluded.secret, made_at = excluded.made_at,
+           last_at = NULL, last_result = NULL, failing_since = NULL, stopped_at = NULL`,
+      )
+      .run(verifierId, url, secret, now);
+  }
+
+  async removeHook(verifierId: string): Promise<boolean> {
+    return Number(this.#db.prepare("DELETE FROM hooks WHERE verifier_id = ?").run(verifierId).changes) === 1;
+  }
+
+  async hook(verifierId: string): Promise<Hook | undefined> {
+    const row = this.#db
+      .prepare("SELECT h.*, (SELECT COUNT(*) FROM deliveries d WHERE d.verifier_id = h.verifier_id) AS waiting FROM hooks h WHERE h.verifier_id = ?")
+      .get(verifierId) as Row | undefined;
+    return (
+      row && {
+        verifierId,
+        url: str(row.url),
+        secret: str(row.secret),
+        madeAt: num(row.made_at),
+        lastAt: orNull(row.last_at, num),
+        lastResult: orNull(row.last_result, str),
+        failingSince: orNull(row.failing_since, num),
+        stoppedAt: orNull(row.stopped_at, num),
+        waiting: num(row.waiting),
+      }
+    );
+  }
+
+  async hooksDue(now: number): Promise<string[]> {
+    const rows = this.#db.prepare("SELECT verifier_id FROM deliveries WHERE next_at <= ? GROUP BY verifier_id ORDER BY MIN(next_at)").all(now) as Row[];
+    return rows.map((row) => str(row.verifier_id));
+  }
+
+  async messagesDue(verifierId: string, now: number, limit: number): Promise<Message[]> {
+    const rows = this.#db
+      .prepare(
+        `SELECT d.delivery_id, d.body, d.tries, h.url, h.secret FROM deliveries d JOIN hooks h ON h.verifier_id = d.verifier_id
+         WHERE d.verifier_id = ? AND d.next_at <= ? ORDER BY d.next_at, d.rowid LIMIT ?`,
+      )
+      .all(verifierId, now, limit) as Row[];
+    return rows.map((row) => ({ id: str(row.delivery_id), verifierId, url: str(row.url), secret: str(row.secret), body: str(row.body), tries: num(row.tries) }));
+  }
+
+  async messageTried({ id, verifierId, secret }: Message, now: number, { result, worked, nextAt, stop }: Tried): Promise<void> {
+    this.#transaction(() => {
+      const hook = this.#db.prepare("SELECT failing_since, stopped_at FROM hooks WHERE verifier_id = ? AND secret = ?").get(verifierId, secret) as Row | undefined;
+      if (!hook) return;
+      const wasFailing = orNull(hook.failing_since, num);
+      const failingSince = worked ? null : (wasFailing ?? now);
+      let stoppedAt = worked ? null : orNull(hook.stopped_at, num);
+      if (worked || nextAt === null) this.#db.prepare("DELETE FROM deliveries WHERE delivery_id = ?").run(id);
+      else this.#db.prepare("UPDATE deliveries SET tries = tries + 1, next_at = ? WHERE delivery_id = ?").run(nextAt, id);
+      if (worked && wasFailing !== null) this.#db.prepare("UPDATE deliveries SET next_at = ? WHERE verifier_id = ? AND next_at > ?").run(now, verifierId, now);
+      if (!worked && (stop === "now" || (nextAt === null && now - failingSince! >= stop.after))) {
+        stoppedAt = now;
+        this.#db.prepare("DELETE FROM deliveries WHERE verifier_id = ?").run(verifierId);
+      }
+      this.#db
+        .prepare("UPDATE hooks SET last_at = ?, last_result = ?, failing_since = ?, stopped_at = ? WHERE verifier_id = ?")
+        .run(now, result, failingSince, stoppedAt, verifierId);
+    });
   }
 
   // ---- anonymous headcounts ----
@@ -959,7 +1156,7 @@ export class SqliteStore implements Store {
   // What has been kept long enough (keeping.ts). The log's entries stay for good, but
   // after that time they no longer say which phone they are about.
   #deleteOld(now: number): void {
-    const { batches, answers } = KEEP_SECONDS;
+    const { batches, answers } = this.#keeping();
     const run = (sql: string, ...values: number[]) => this.#db.prepare(sql).run(...values);
     run("DELETE FROM queries WHERE logged = 1 AND expires_at < ?", now - answers);
     run("DELETE FROM commitments WHERE COALESCE(needed_until, received_at + ?) < ?", batches, now);
@@ -1047,7 +1244,8 @@ export class SqliteStore implements Store {
       .prepare("DELETE FROM marks WHERE headcount_id = ?1 AND nullifier NOT IN (SELECT nullifier FROM marks WHERE headcount_id = ?1 ORDER BY nullifier LIMIT ?2)")
       .run(id, count ?? 0);
     this.#db.prepare("UPDATE headcounts SET closed = 1, shown = ?, entries = NULL WHERE headcount_id = ?").run(count, id);
-    this.#append("counted", num(row.ended), { headcountId: id, verifierId: str(row.verifier_id), count });
+    const entry = this.#append("counted", num(row.ended), { headcountId: id, verifierId: str(row.verifier_id), count });
+    this.#tell(str(row.verifier_id), entry, "headcount.closed", { headcountId: id, count });
   }
 
   // Append an entry, chained to the one before. Only called inside a transaction. A phone's
@@ -1082,16 +1280,29 @@ export class SqliteStore implements Store {
     }
   }
 
-  // For a database from before the log had a tree. The answers it holds keep what they rest on.
+  // For a database from before the log had a tree, or the rules any say in how long things are
+  // kept. The answers it holds keep what they rest on.
   #treeForOldLog(): void {
     const node = this.#db.prepare("SELECT hash FROM log_nodes WHERE level = ? AND place = ?");
     const nodes: Nodes = (level, place) => (node.get(level, place) as { hash: Uint8Array }).hash;
     for (const row of this.#db.prepare("SELECT seq, hash FROM audit ORDER BY seq").all() as Row[]) this.#grow(num(row.seq), str(row.hash), nodes);
     this.#db.exec(`
       UPDATE commitments SET needed_until = (
-        SELECT MAX(q.expires_at) + ${KEEP_SECONDS.answers} FROM queries q WHERE q.device_id = commitments.device_id
+        SELECT MAX(q.expires_at) + ${keepingFor().answers} FROM queries q WHERE q.device_id = commitments.device_id
         AND instr(COALESCE(q.proofs, '') || COALESCE(q.assurance, '') || COALESCE(q.site, ''), '"root":"' || commitments.root || '"') > 0
       )`);
+  }
+
+  async figures(now: number): Promise<Record<string, number>> {
+    const one = (sql: string, ...values: number[]) => num((this.#db.prepare(sql).get(...values) as Row).n);
+    return {
+      phones: one("SELECT COUNT(*) AS n FROM devices WHERE erased_at IS NULL"),
+      verifiers: one("SELECT COUNT(*) AS n FROM verifiers"),
+      questions_waiting: one("SELECT COUNT(*) AS n FROM queries WHERE logged = 0 AND expires_at >= ? AND state = 'waiting'", now),
+      webhooks_waiting: one("SELECT COUNT(*) AS n FROM deliveries"),
+      log_entries: one("SELECT COALESCE(MAX(seq), 0) AS n FROM audit"),
+      database_bytes: one("SELECT page_count * page_size AS n FROM pragma_page_count(), pragma_page_size()"),
+    };
   }
 
   async logKey(): Promise<LogKey> {

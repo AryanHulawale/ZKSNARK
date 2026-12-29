@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import { go, usePath } from "../router.tsx";
-import type { Part } from "./screens.ts";
+import type { Part } from "./places.ts";
 
 export function usePart(parts: readonly Part[], inside = false): [part: string, open: (to: string) => void] {
   const path = usePath();

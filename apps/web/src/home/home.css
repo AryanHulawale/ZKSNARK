@@ -433,31 +433,10 @@
   color: var(--slate);
 }
 
-.home-tools {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  gap: 0.35rem 0.75rem;
+.home-apps + .link-grid {
+  --least: 20rem;
+
   margin-top: 1.5rem;
-  padding: 0;
-  list-style: none;
-}
-
-.home-tools a {
-  display: flex;
-  gap: 0.8rem;
-  padding: 0.75rem;
-  border-radius: 10px;
-  color: inherit;
-  text-decoration: none;
-}
-
-.home-tools a:hover {
-  background: light-dark(#e6ebf5, #18223a);
-}
-
-.home-tools .icon {
-  margin-top: 0.1rem;
-  color: var(--intaglio);
 }
 
 .table.leaves :is(th, td) {

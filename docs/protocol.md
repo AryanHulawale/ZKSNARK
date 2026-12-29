@@ -81,11 +81,14 @@ verifier away means publishing an edition without it.
 
 ```
 queryguard/registry/v2 ⏎ version ⏎ issuedAt
-⏎ [gridStep, minRadiusMetres, budget, narrowestMetres, pooledMetres, refusals]
+⏎ [gridStep, minRadiusMetres, budget, narrowestMetres, pooledMetres, refusals, keepDays, phoneDays, acceptLate]
 ⏎ [[zoneId, name, area, siteKey or null], …]
 ⏎ [[verifierId, name, organisation, purposes, publicKey, expiresAt], …]
-⏎ logKey
+⏎ logKey ⏎ [name, contact, notice or null]
 ```
+
+The three last limits and the last line are left out of the text if the edition doesn't have them, so
+older editions still check out.
 
 | Limit | Default | Choices | What it means |
 |---|---|---|---|
@@ -95,14 +98,21 @@ queryguard/registry/v2 ⏎ version ⏎ issuedAt
 | `narrowestMetres` | 100 | 10 to `minRadiusMetres` | One organisation's answers, put together, never place a phone in less area than a circle of this radius |
 | `pooledMetres` | 50 | 0 (no limit), or 10 to `narrowestMetres` | The same for the answers of all organisations together |
 | `refusals` | `explained` | `explained`, `uniform` | Say why a question was refused, or let a refusal read as "no proof" |
+| `keepDays` | 365 | 7 to 3650 | How long the server keeps questions and answers |
+| `phoneDays` | 1 | 1 to 7 | How long a phone keeps its readings, and so how far back it can answer |
+| `acceptLate` | no | yes, no | Take batches from a phone that was out of touch, [marked as late](#a-phone-out-of-touch) |
 
 **A zone** is a circle with a radius of whole metres, or a shape with 3 to 8 corners and no dents. A
 shape has at least the area of the smallest circle, and is at least `minRadiusMetres` across in every
-direction. No zone reaches further than 5 km from its middle, because the circuit's flat map drifts
-beyond that. A zone can have a site key (see [Site codes](#10-site-codes)).
+direction. A circle's radius is at most 50 km, because the circuit measures on a flat map: at that
+size the edge can be some 100 m off, or 500 m far from the equator. A shape's edges don't have that
+problem. It reaches at most 1,000 km from its middle, enough for a state. A zone can have a site key (see [Site codes](#10-site-codes)).
 
 **An approved verifier** has a name, an organisation, one to six purposes it may ask for, its public
 key, and the time its approval runs out.
+
+**Name, contact and notice** say who runs the server, how to reach whoever answers for people's data,
+and what they want to tell the phones' owners. The phone shows them before it lets anybody ask.
 
 **`logKey`** is the key the server signs its log with, so phones and verifiers know whose word to hold
 it to.
@@ -140,6 +150,11 @@ A new admin replaces the old one:
 - **On a phone,** nothing changes until its owner accepts the new key. When they do, the old rules go
   and so does every permission, because the new admin may use the same id for somebody else.
   QueryGuard's record stays, so the limits don't start afresh.
+
+**The same admin in two browsers.** The console can save its key as a recovery file and open it
+elsewhere ([Sealed files](#sealed-files)). That is the same key, so phones notice nothing. If both
+publish, the second is told that its number is taken, moves its own changes onto the newer edition, and
+shows them for review again.
 
 ### Approving a verifier
 
@@ -181,7 +196,7 @@ answers. Short stops are forgotten after a day, other places 90 days after the l
 | The counts are possible, and the root is a number the circuit can hold | Counts no phone's checks could produce; one root written two ways | `bad-integrity`, `bad-number` |
 | Times are whole seconds, `tFrom ≤ tTo`, and the batch covers at most an hour | One batch claiming to cover all of yesterday | `bad-span`, `span-too-long` |
 | The last reading is at most 60 s in the future | Committing "predicted" readings | `from-the-future` |
-| It arrives within 10 minutes of its last reading | Writing history later, once you know what will be asked | `committed-too-late` |
+| It arrives within 10 minutes of its last reading, or [is marked as late](#a-phone-out-of-touch) | Writing history later, once you know what will be asked | `committed-too-late` |
 | It starts after the phone's last batch ended | Keeping two histories for the same minutes and picking one later | `overlaps-earlier-batch` |
 | A root is accepted once per phone | The same batch again under another span | `duplicate-root` |
 
@@ -189,8 +204,18 @@ The very same commitment sent again gets the same receipt, however late it comes
 never got the first one isn't stuck. The receipt holds the batch's number. Batches and questions are
 numbered in one row, so "before the question" is exact.
 
-A phone that is offline for more than ten minutes can't commit those minutes later, so it can never
-prove anything about them. That is the price of not letting anybody write history.
+### A phone out of touch
+
+Without a connection the phone goes on recording and sealing, and sends its batches once it is back.
+What comes more than ten minutes after its last reading could have been written afterwards. The admin
+chooses with `acceptLate`:
+
+- **No**, the usual choice: the server refuses it, and nothing can be proved about that time.
+- **Yes**, for work in cellars, forests and at sea: it is taken for up to `phoneDays`, and marked as
+  late. An answer that rests on it is rated Medium at best, so it needs a good fresh reading too. It
+  still has to be there before the question.
+
+That a batch came on time is the server's word.
 
 ## 5. Who may ask
 
@@ -199,6 +224,7 @@ the phone at each change:
 
 ```
 queryguard/consent/v1 ⏎ deviceId ⏎ verifierId ⏎ grant|revoke ⏎ time
+queryguard/consent/v2 ⏎ deviceId ⏎ verifierId ⏎ grant|revoke ⏎ time ⏎ invitation
 ```
 
 | Rule | What it stops | Rejection |
@@ -209,6 +235,13 @@ queryguard/consent/v1 ⏎ deviceId ⏎ verifierId ⏎ grant|revoke ⏎ time
 
 A "no" closes that verifier's open questions as "no proof". A verifier can list only the phones that
 let it ask now. The phone goes by its own record of who may ask, not by the server's.
+
+**Whose phone is it?** A phone's id says nothing about its owner. So the verifier makes a random code
+of 16 bytes for each person and hands it over as a link, with the code behind the `#`, where no server
+sees it. A phone that takes it up names the invitation in its permission: 16 characters of a hash of
+the code, a dot, and a hash of the code and the phone's id (`invite.ts`). The dashboard, which knows its
+codes, can tell from that who it is. The server can't: it never hears a name, and can't put another
+phone in that place. Whoever gets hold of a link before its owner can take it up in their stead.
 
 ## 6. Questions
 
@@ -570,21 +603,26 @@ to say. The phone shows its id.
 - **Take a copy** of everything the server has about the phone, and **erase** it. Erasing ends all
   permissions, deletes the batches, and closes the phone's account for good. Answers that verifiers
   already have are kept until their year is over, and the page says how many.
-- **Read how the location is used,** in English, Hindi or Marathi.
+- **Read how the location is used,** in English, Hindi or Marathi, and who runs the server.
 
 These requests are signed as `queryguard/own/v1 ⏎ log|data|erase ⏎ deviceId ⏎ time`.
 
 | What | Kept for |
 |---|---|
-| A phone's sealed batches | 2 days. A phone answers from its last 24 hours |
-| Questions, answers and what they rest on, closed headcounts, and which phone a log entry is about | 1 year |
-| Readings | On the phone only, for 24 hours |
+| Readings | On the phone only, for `phoneDays`: a day, unless the admin chose up to 7 |
+| A phone's sealed batches | A day longer than that |
+| Questions, answers and what they rest on, closed headcounts, and which phone a log entry is about | `keepDays`: a year, unless the admin chose otherwise |
 
 ## 15. HTTP
 
+The server describes every address itself, with the fields and refusals of each, as OpenAPI 3.1 at
+`/api/openapi.json`. **Developers** on the website shows the same.
+
 | Method and path | Who calls it | What it does |
 |---|---|---|
-| `GET /api/health` | anyone | The server's clock |
+| `GET /api/health`, `GET /api/ready` | anyone | The server's clock; whether it can use its database |
+| `GET /api/metrics` | a monitor, with a token of its own | Figures ([operations.md](operations.md#7-watch-it)) |
+| `GET /api/map`, `GET /api/openapi.json` | anyone | Where map pictures come from; what all of these take and answer |
 | `GET /api/registry`, `GET /api/registry/:version` | anyone | The edition in force, or an earlier one, and who signed it |
 | `POST /api/registry` | the admin, by the edition's own signature | Publishes an edition |
 | `GET /api/log?since=` | anyone | The log's latest head, and that it continues the one of that size |
@@ -604,8 +642,10 @@ These requests are signed as `queryguard/own/v1 ⏎ log|data|erase ⏎ deviceId 
 | `POST /api/queries`, `GET /api/queries`, `GET /api/queries/:id` | verifier | Ask; its questions with their answers |
 | `GET /api/queries/:id/log` | verifier | The log's part in one answer |
 | `POST /api/headcounts`, `GET /api/headcounts`, `GET /api/headcounts/:id` | verifier | The same for headcounts |
+| `GET /api/hook`, `PUT /api/hook`, `DELETE /api/hook`, `POST /api/hook/test` | verifier | Its [webhook](#webhooks) |
 | `GET /api/admin/setup`, `POST /api/admin/claim` | whoever wants to be the admin | Whether it takes a setup code; becoming the admin |
 | `GET /api/admin/verifiers`, `POST /api/admin/verifiers`, `POST /api/admin/verifiers/:id/token` | admin, signed | The accounts; a new one; a new token for one |
+| `POST /api/admin/verifiers/:id/close` | admin, signed | Ends an account: its token stops working and its permissions end |
 | `GET /api/admin/sites` | admin, signed | The site screens heard from in the last hour |
 | `GET /api/admin/audit?after=` | admin, signed | The whole log, 1,000 entries at a time |
 | `GET /api/door`, `POST /api/door` | a page on the server's own computer | The door for phones, below |
@@ -615,7 +655,7 @@ These requests are signed as `queryguard/own/v1 ⏎ log|data|erase ⏎ deviceId 
   `queryguard/admin/v1 ⏎ method and address ⏎ time ⏎ body`. Both work for a minute.
 - **Status codes:** 400 malformed, 401 not signed in or no fresh signature, 403 not approved or not
   allowed, 404 not found (another verifier's question reads the same), 409 refused by a rule, whose name
-  is in `reason`, 410 for a phone that was erased.
+  is in `reason`, 410 for a phone that was erased, 429 for too many requests, with `Retry-After`.
 - **Input** is checked against a schema. Nothing is converted, and unknown fields are refused. A request
   is at most 64 KB, an edition 1 MB with at most 2,000 zones and 1,000 verifiers. Big numbers travel as
   decimal strings.
@@ -623,6 +663,33 @@ These requests are signed as `queryguard/own/v1 ⏎ log|data|erase ⏎ deviceId 
   Content-Security-Policy: it runs only this server's scripts, sends nothing anywhere else, and loads
   nothing from elsewhere but map pictures.
 - **Any other address** gets the app's page.
+
+### Programs
+
+A program is a verifier like any other: it has an account, a key the admin approved, and signs each
+question. `queryguard-client.mjs`, which every server hands out with its own circuit keys in it, does
+that and checks each answer as the dashboard does. Its key is a text to keep like a password: `qgk_`
+and 96 bytes in base64url, the private number and the public point (`keyText.ts`).
+
+### Webhooks
+
+When a question has ended, or a headcount has closed, the server can tell the verifier's own system. It
+sends a message by the [Standard Webhooks](https://www.standardwebhooks.com) rules: `webhook-id`,
+`webhook-timestamp`, and `webhook-signature`, an HMAC-SHA-256 with a secret that only the two have. The
+message holds the question's id and how it ended, and nothing about the phone. It is only the server's
+word: the receiver fetches the answer and checks it.
+
+- What doesn't get through is tried again nine times, over about three days.
+- Messages go only to public https addresses, or to computers named in `QG_HOOK_HOSTS`. The server looks
+  the name up once and connects to exactly that address, and follows no redirects. So nobody can use it
+  to reach into the network it stands in.
+- On Vercel there are none, because nothing keeps running there between requests.
+
+### Sealed files
+
+The admin's recovery file and the copy of a dashboard are locked with a passphrase: PBKDF2 with SHA-256
+and 1,000,000 rounds, then AES-256-GCM (`sealed.ts`). What the file is for stands in the clear and is
+part of what is checked. Whoever has both the admin's file and its passphrase is the admin.
 
 ### The door for phones
 
@@ -640,7 +707,7 @@ requests arrive at the same moment is checked and applied in one transaction, to
 in the log: a batch's order, a permission and the questions it closes, a question and the daily limit,
 the first answer, a setup code, an edition's number.
 
-The schema has a version, now 6. Files of versions 4 and 5 are brought up to date in place. Older ones
+The schema has a version, now 7. Files from version 4 on are brought up to date in place. Older ones
 are set aside as `<name> (version N).db`, and an empty one is started. Everything goes through the
 `Store` interface, so moving to PostgreSQL wouldn't touch the rules.
 
@@ -652,7 +719,7 @@ every table for them.
 | Name | Value | Where |
 |---|---|---|
 | `maxClockSkew` | 60 s: how far a phone's clock may run ahead | `server.ts` |
-| `maxCommitDelay` | 600 s: how long after its last reading a batch may arrive | `server.ts` |
+| `LATE_AFTER` | 600 s: how long after its last reading a batch counts as on time | `integrity.ts` |
 | `MAX_BATCH_SECONDS` | 3600 s: the longest time one batch covers | `commitment.ts` |
 | `queryTtl`, `MAX_QUESTION_SECONDS` | 600 s: the longest a question stays open, for the server and for the phone | `server.ts`, `guard.ts` |
 | `maxConsentAge` | 300 s: how old a permission's signature may be | `server.ts` |
@@ -665,12 +732,14 @@ every table for them.
 | `CHECKS` | The integrity checks' limits | `integrity.ts` |
 | `SLOT_SECONDS`, `CODE_ARRIVAL_SECONDS` | 30 s and 180 s, for site codes | `siteCode.ts` |
 | `LEAST_SHOWN`, `SPARE`, `MOST_FROM_ONE` | 5, 2 and 2,000, for headcounts | `headcount.ts` |
-| `KEEP_SECONDS` | 2 days and 365 days | `keeping.ts` |
+| `RETRY_AFTER` | 5 s to 24 hours: when a webhook that failed is tried again | `hooks.ts` |
+| `ADDRESS`, `ROUTES`, `PHONE`, `VERIFIER` | How often one sender may ask | `limits.ts` |
 
 ## 18. Breaking the rules on purpose
 
 A passing test says little unless it can fail. So we changed the code one rule at a time, to something
-wrong, and ran the tests: 565 changes, and a test failed for every one.
+wrong, and ran the tests: 650 changes. A test failed for 649. The last one took out the check that the two
+halves of a signing key belong together, and there the import of the key refuses it already.
 
 | What was changed | Changes |
 |---|---|
@@ -683,6 +752,7 @@ wrong, and ran the tests: 565 changes, and a test failed for every one.
 | The screens' own logic: the attendance sheet, the admin's draft, search, formats | 36 |
 | Site codes and receipts | 33 |
 | The attack lab | 30 |
+| Recovery files and copies, keys as text, webhooks, request limits, the client, reports, working offline | 85 |
 
 That is the latest round, for everything that was new or had been touched. Earlier versions had rounds
 of their own: 491 changes to the rules for batches, permissions, questions, the gate and the registry,
@@ -710,6 +780,6 @@ and 151 to the attack lab. The five that no test caught there make no difference
   thousands of constraints instead of 3,590.
 - **One organisation under several names.** The limits go by the name in the rules. Only the admin can
   give one organisation two.
-- **Deleting a verifier's account.** Leaving it out of the next edition stops it asking.
 - **The circuits' keys** come from one computer (`scripts/build.ts`). Whoever kept its secret could
-  forge proofs. Real use needs a ceremony with several people.
+  forge proofs. Real use needs a ceremony with several people. Each server makes its own, so an answer
+  can be checked only with the keys of the server it came from.

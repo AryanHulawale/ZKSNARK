@@ -1,31 +1,35 @@
 // The authorizer's side in this browser: the key that signs the registry, the draft of the
-// next edition, and the last head of the audit log this browser checked. The private key
-// can't be read out, so it can't be copied to another browser: that one takes over with a
-// key of its own.
+// next edition, and the last head of the audit log this browser checked. Another browser goes
+// on with the same key if it has the recovery file (recovery.ts), or takes over with a key of
+// its own.
 
 import type { AuditEntry, AuditHead } from "#core/audit.ts";
 import type { DeviceKeys } from "#core/device.ts";
-import { nextEdition, type Draft } from "#core/draft.ts";
+import { draftFrom, movedOnto, nextEdition, type Draft } from "#core/draft.ts";
 import type { LogJson } from "#core/log.ts";
 import { adminMessage } from "#core/protocol.ts";
 import { signRegistry, verifyRegistry, type SignedRegistry } from "#core/registry.ts";
-import type { AuditJson, Refusal, RegistryJson, SetupJson } from "#core/wire.ts";
+import type { AuditJson, EditionJson, Refusal, RegistryJson, SetupJson } from "#core/wire.ts";
+import { INDUSTRIES, type IndustryId } from "../industries/list.ts";
 import { reasonText } from "../shared/format.ts";
 import { api, get, type Reply } from "../shared/http.ts";
 import * as keyring from "../shared/keyring.ts";
+import { hosted } from "../shared/space.ts";
 import { needSecurePage, openStorage } from "../shared/storage.ts";
 import { serverNow, syncClock } from "../shared/time.ts";
+import { KEY } from "./recovery.ts";
 
-const storage = openStorage("queryguard-admin");
+export const storage = openStorage("queryguard-admin");
 const { read, write } = storage;
 
-export const loadKeys = () => keyring.loadKeys(storage, "pair");
+export const loadKeys = () => keyring.loadKeys(storage, KEY);
 
 // Make this browser's key the authorizer's. On the server's own computer that takes no code.
 // The key is saved before it is sent, so the server can't end up trusting a key nobody has.
-// Returns what went wrong, if anything.
+// Returns what went wrong, if anything. (A space on the public website lasts no longer than
+// this browser's part of it, so there is nothing to recover.)
 export async function takeOver(code?: string): Promise<string | undefined> {
-  const { publicKey } = await keyring.loadOrMakeKeys(storage, "pair");
+  const { publicKey } = await keyring.loadOrMakeKeys(storage, KEY, { copyable: !hosted });
   const { status, body } = await api<Partial<Refusal> | null>("POST", "/api/admin/claim", { body: { code: code?.trim(), publicKey } });
   if (status !== 200) return code === undefined ? "The server wants a setup code." : `The code wasn't accepted: ${reasonText(body?.reason)}.`;
   await write("audit-head", undefined); // a fresh start: this server's log may be a new one
@@ -36,9 +40,13 @@ export type Opened =
   | { at: "setup"; current: string | null; needsCode: boolean } // `current`: the key of the authorizer this server has now
   | { at: "ready"; keys: DeviceKeys; rules: RegistryJson };
 
+// Two calls at once (React asks twice in development) open it once.
+let opening: Promise<Opened> | undefined;
+export const openAuthorizer = () => (opening ??= reallyOpen().finally(() => (opening = undefined)));
+
 // Whether this browser is the authorizer. A new server run on this computer has none yet:
 // whoever opens the console, or starts the demo, first is it.
-export async function openAuthorizer(): Promise<Opened> {
+async function reallyOpen(): Promise<Opened> {
   needSecurePage();
   await syncClock();
   let [keys, rules, { needsCode }] = await Promise.all([loadKeys(), get<RegistryJson>("/api/registry"), get<SetupJson>("/api/admin/setup")]);
@@ -93,11 +101,27 @@ export async function fetchAudit(keys: DeviceKeys): Promise<AuditEntry[]> {
 export const seenHead = () => read<AuditHead>("audit-head");
 export const rememberHead = (head: AuditHead) => write("audit-head", head);
 
-// The draft is kept with the number of the edition it was started from: once another
-// edition is out, it no longer applies.
-export async function savedDraft(last: number): Promise<Draft | undefined> {
+// What a draft starts from.
+export const startOf = (rules: RegistryJson): Draft => draftFrom(rules.registry, rules.superseded);
+
+// The draft is kept with the number of the edition it was started from.
+export const saveDraft = (last: number, draft: Draft) => write("draft", { last, draft });
+
+// The changes made so far, or else the edition in force to start from. If an edition came out
+// since (a demo's, or one from another browser with this key), they are moved onto that.
+export async function currentDraft(rules: RegistryJson): Promise<Draft> {
   const saved = await read<{ last: number; draft: Draft }>("draft");
-  return saved?.last === last ? saved.draft : undefined;
+  const [last, start] = [lastEdition(rules), startOf(rules)];
+  if (!saved || saved.last > last) return start; // the server was put back to before that
+  if (saved.last === last) return saved.draft;
+  const before = saved.last === 0 ? null : await get<EditionJson>(`/api/registry/${saved.last}`);
+  const own = before?.authorizer === rules.authorizer;
+  return movedOnto(saved.draft, draftFrom(own ? before.registry : null, before?.registry ?? null), start);
 }
 
-export const saveDraft = (last: number, draft: Draft) => write("draft", { last, draft });
+// The industry this server was last set up for, for the words that go with it.
+export const saveIndustry = (id: IndustryId) => write("industry", id);
+export async function savedIndustry(): Promise<IndustryId | undefined> {
+  const saved = await read<string>("industry");
+  return INDUSTRIES.find(({ id }) => id === saved)?.id;
+}

@@ -92,3 +92,18 @@ test("no screen's styles reach into another screen", () => {
   }
   assert.deepEqual([...clashes], []);
 });
+
+// A field that the shared styles don't know looks like one on a page without any.
+test("every kind of field has a style", () => {
+  const src = new URL("../apps/web/src/", import.meta.url);
+  const ui = readFileSync(new URL("shared/ui.css", src), "utf8");
+  const without = new Set<string>();
+  for (const path of readdirSync(src, { recursive: true, encoding: "utf8" }).filter((p) => p.endsWith(".tsx"))) {
+    for (const [field] of readFileSync(new URL(path.replaceAll("\\", "/"), src), "utf8").matchAll(/<input\b[^]*?\/>/g)) {
+      const type = /\stype="([a-z-]+)"/.exec(field)?.[1];
+      if (type === "file") continue; // stands behind a button
+      if (!type ? !/\stype=\{/.test(field) : !ui.includes(`input[type="${type}"]`)) without.add(`${path}: ${type ?? "no type"}`);
+    }
+  }
+  assert.deepEqual([...without], []);
+});

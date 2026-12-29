@@ -90,6 +90,22 @@ test("a request without a space gets nowhere, except to ask whether the server i
   assert.equal(JSON.parse((await bare("/api/health")).body.toString()).kept, false, "it says that nothing is kept");
 });
 
+test("one address can't open spaces without end, nor take all of the server's time", async () => {
+  const spaces = copy(undefined, 1000);
+  const from = (address: string, space: string) => spaces.answer({ method: "GET", url: "/api/registry", headers: { ...cookie(space), "x-real-ip": address } });
+  const statuses: number[] = [];
+  for (let i = 0; i < 50; i++) statuses.push((await from("203.0.113.7", newName())).status);
+  assert.deepEqual([statuses[0], statuses.at(-1)], [200, 429]);
+  assert.ok(statuses.filter((s) => s === 200).length >= 20, "a class behind one router can each have theirs");
+  assert.equal((await from("203.0.113.8", newName())).status, 200);
+
+  assert.equal((await from("203.0.113.9", A)).status, 200);
+  let last = await from("203.0.113.9", A);
+  for (let i = 0; i < 3000 && last.status === 200; i++) last = await from("203.0.113.9", A);
+  assert.equal(last.status, 429);
+  assert.ok(Number(last.headers["retry-after"]) >= 1);
+});
+
 test("without storage a new copy starts empty; with it, it carries on", async () => {
   const { publicKey } = await createDeviceKeys();
   assert.equal((await ask(copy(), A, "/api/admin/claim", { publicKey })).status, 200);

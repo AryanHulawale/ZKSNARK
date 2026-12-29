@@ -16,7 +16,7 @@ import numpy as np
 from lab.belief import Belief
 from lab.geo import Circles, metres_per_degree
 
-LARGEST = 5000  # m: the largest circle a verifier may ask about
+LARGEST = 5000  # m: the largest circle an attacker asks about; real zones may be larger, which tells less
 DAY = 86_400
 SAMPLE = 300  # places in the cloud used to compare questions
 CHOICES = 200  # questions compared at a time

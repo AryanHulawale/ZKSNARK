@@ -1,0 +1,28 @@
+/* The places as a surveyor would draw them. */
+.scene-plan {
+  display: block;
+  width: 100%;
+  background: var(--sunken);
+}
+
+.plan-outer {
+  fill: var(--card);
+  stroke: var(--edge);
+  stroke-width: 1.5;
+}
+
+.plan-room {
+  fill: var(--intaglio-wash);
+  stroke: var(--intaglio);
+  stroke-width: 2.5;
+}
+
+.plan-disc {
+  fill: var(--press);
+}
+
+.scene-plan text {
+  fill: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}

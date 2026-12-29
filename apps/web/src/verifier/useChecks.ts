@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import type { DeviceKeys } from "#core/device.ts";
 import type { ResultJson } from "#core/wire.ts";
-import { checkProof, type Check } from "./check.ts";
+import { checkOnce, type Check } from "./check.ts";
 
 export function useChecks(results: ResultJson[], keys: DeviceKeys | null): Record<string, Check> {
   const [checks, setChecks] = useState<Record<string, Check>>({});
@@ -12,7 +12,7 @@ export function useChecks(results: ResultJson[], keys: DeviceKeys | null): Recor
     for (const result of results) {
       if (!result.proofs || checks[result.queryId]) continue;
       setChecks((c) => ({ ...c, [result.queryId]: { state: "checking" } }));
-      void checkProof(result, keys).then((check) => setChecks((c) => ({ ...c, [result.queryId]: check })));
+      void checkOnce(result, keys).then((check) => setChecks((c) => ({ ...c, [result.queryId]: check })));
     }
   }, [results, checks, keys]);
   return checks;

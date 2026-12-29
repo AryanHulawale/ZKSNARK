@@ -1,0 +1,46 @@
+# QueryGuard on a server of your own, with HTTPS. The server needs a name that leads to it,
+# and ports 80 and 443 open:
+#
+#   QG_DOMAIN=queryguard.example.org docker compose up -d --build
+#
+# The first start makes the server's keys and takes a few minutes; `docker compose logs -f`
+# shows how far it is. Then get the code that makes your browser the admin:
+#
+#   docker compose exec queryguard npm run admin -- setup
+#
+# docs/operations.md has the rest: settings, backups, updates and what to watch.
+
+services:
+  queryguard:
+    build: .
+    image: queryguard
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      QG_TRUST_PROXY: uniquelocal # the web server below, on this file's own network
+      QG_METRICS_TOKEN: ${QG_METRICS_TOKEN:-}
+      QG_HOOK_HOSTS: ${QG_HOOK_HOSTS:-}
+      QG_TILES: ${QG_TILES:-}
+      QG_TILES_CREDIT: ${QG_TILES_CREDIT:-}
+    volumes:
+      - data:/data
+      - keys:/app/circuits/build
+
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [queryguard]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      QG_DOMAIN: ${QG_DOMAIN:?Set QG_DOMAIN to the name people reach this server by, such as queryguard.example.org}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+
+volumes:
+  data: # the database, and its backups in /data/backups
+  keys: # what answers are checked with: without them the old ones can't be
+  certificates:

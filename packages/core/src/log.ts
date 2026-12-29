@@ -19,6 +19,7 @@ import { hashText, isWhole, type AuditEntry } from "./audit.ts";
 import { commitmentMessage, type SignedCommitment } from "./commitment.ts";
 import { verifySignature } from "./device.ts";
 import { isContinued, isIncluded, leafHash, rootOver } from "./hashTree.ts";
+import { isLate } from "./integrity.ts";
 import type { ResultJson } from "./wire.ts";
 
 export type LogHead = { size: number; root: string; time: number };
@@ -161,6 +162,10 @@ export async function checkLogged(result: ResultJson, logged: LoggedJson, logKey
       const entry = await recordOf(c);
       if (entry === undefined) return refuse("A batch behind the answer isn't on record in the log.");
       if (entry > question.seq) return refuse("A batch behind the answer came only after the question was asked.");
+      const { time } = batches.find((b) => b.seq === entry)!;
+      if (assurance?.late?.includes(c.root) && !isLate({ tTo: c.tTo, receivedAt: time })) {
+        return refuse("A batch behind the answer is called late, and the log had it in time.");
+      }
     }
     if (assurance?.stepUp) {
       const entry = await recordOf(evidence?.stepUp);

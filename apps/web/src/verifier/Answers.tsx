@@ -17,7 +17,7 @@ import { serverNow } from "../shared/time.ts";
 import { Badge, Card, Empty } from "../shared/ui.tsx";
 import type { Check } from "./check.ts";
 import type { Order } from "./order.ts";
-import type { Names } from "./sheet.ts";
+import type { Names } from "./people.ts";
 
 const PAGE = 10;
 const TODAY = 20 * 3600; // s: older than this, the day is worth saying
@@ -32,11 +32,22 @@ export function Answers(props: {
   focus: string | null;
   onFocus: (id: string | null) => void;
   onReceipt: (result: ResultJson) => void;
+  onOlder?: () => Promise<void>; // the server has more than these
 }) {
-  const { results, checks, orders, names, zones, uniform, focus, onFocus, onReceipt } = props;
+  const { results, checks, orders, names, zones, uniform, focus, onFocus, onReceipt, onOlder } = props;
   const [shown, setShown] = useState(PAGE);
+  const [looking, setLooking] = useState(false);
+  async function showOlder() {
+    const next = shown + 4 * PAGE;
+    if (next > results.length && onOlder) {
+      setLooking(true);
+      await onOlder();
+      setLooking(false);
+    }
+    setShown(next);
+  }
   return (
-    <Card title="Answers" flush foot={results.length > shown && <OlderButton onClick={() => setShown(shown + 4 * PAGE)} />}>
+    <Card title="Answers" flush foot={(results.length > shown || onOlder) && <OlderButton busy={looking} onClick={() => void showOlder()} />}>
       {results.length === 0 ? (
         <Empty icon="ask" title="No questions yet">
           Ask a phone, and its answer shows up here with this browser's own check of the proof.
@@ -54,8 +65,9 @@ export function Answers(props: {
   );
 }
 
-const OlderButton = ({ onClick }: { onClick: () => void }) => (
-  <button className="text-button" onClick={onClick}>
+const OlderButton = ({ busy, onClick }: { busy: boolean; onClick: () => void }) => (
+  <button className="text-button" disabled={busy} onClick={onClick}>
+    {busy && <span className="spinner" />}
     Show older answers
   </button>
 );

@@ -1,0 +1,74 @@
+# Checks every change: types, tests, the attack lab, and that the container image starts.
+
+name: Check
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      # Making the circuits' keys takes minutes, so they are kept until a circuit changes.
+      - uses: actions/cache@v6
+        with:
+          path: circuits/build
+          key: circuits-${{ hashFiles('circuits/*.circom', 'scripts/build.ts', 'package-lock.json') }}
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm run build:web
+      - run: npm test
+
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: npm ci
+      - run: pip install numpy scipy matplotlib pytest
+      - run: python -m pytest sim -q
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t queryguard .
+      - run: docker run -d --name queryguard -p 127.0.0.1:3000:3000 queryguard
+      # The first start makes the keys.
+      - run: |
+          for i in $(seq 120); do
+            if curl -fsS http://127.0.0.1:3000/api/ready; then exit 0; fi
+            if [ "$(docker inspect -f '{{.State.Running}}' queryguard)" != true ]; then break; fi
+            sleep 10
+          done
+          exit 1
+      - run: docker exec queryguard npm run admin -- setup > /dev/null
+      - run: docker logs queryguard
+        if: always()

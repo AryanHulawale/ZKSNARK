@@ -17,10 +17,10 @@ export type { Assurance } from "./integrity.ts";
 // "refused": QueryGuard, on the phone, refused the question and said why.
 export type QueryState = "waiting" | "proved" | "denied" | "refused" | "no-proof";
 
-// The circles a verifier may ask about. Whatever it asks, the answer is about a registered
-// zone. Under 10 m a circle is smaller than GPS error; past 5 km the flat-earth distance
-// the circuit uses starts to drift.
-export const RADIUS_METRES = { min: 10, max: 5000 } as const;
+// How far an area that is asked about may reach from its middle. Whatever a verifier asks,
+// the answer is about a registered zone. Under 10 m a circle is smaller than GPS error; the
+// largest zone there can be is MAX_SHAPE_METRES (registry.ts).
+export const RADIUS_METRES = { min: 10, max: 1_000_000 } as const;
 
 // A question as the dashboard sends it, signed by the verifier's key. The server knows
 // the verifier from its token, and works out the question's id for itself.
@@ -60,7 +60,7 @@ export type Answer = {
 // A question and its answer as its verifier sees them.
 export type ResultJson = QueryJson & Answer;
 
-export type ConsentView = { verifierId: string; granted: boolean; time: number };
+export type ConsentView = { verifierId: string; granted: boolean; time: number; invite?: string };
 // `registryVersion` tells a phone, and a dashboard below, when there is a new edition to fetch.
 // `headcounts` are the open ones of the verifiers the phone allows, each with how many phones
 // could be counted in it; `member` is the number the server has for this phone.
@@ -100,10 +100,11 @@ export type RegistryJson = { authorizer: string | null; registry: SignedRegistry
 // One edition, whether or not it is still in force, and who signed it.
 export type EditionJson = { authorizer: string; registry: SignedRegistry };
 
-// The phones that let a verifier ask, and how much of its budget with each is used.
+// The phones that let a verifier ask, how much of its budget with each is used, and which of
+// its invitations the phone took up, if any (invite.ts).
 export type PhonesJson = {
   budget: number;
-  devices: { deviceId: string; since: number; used: number; nextAt: number | null }[];
+  devices: { deviceId: string; since: number; used: number; nextAt: number | null; invite: string | null }[];
   registryVersion: number | null;
 };
 
@@ -116,7 +117,30 @@ export type AccountJson = {
   createdAt: number;
   publicKey: string | null;
   keyAt: number | null;
+  closedAt: number | null; // since when its token opens nothing any more
 };
+
+// A verifier's webhook (hooks.ts), as the verifier sees it: when it was last tried and what
+// came of it, since when nothing has got through, and how many messages are waiting.
+export type HookView = {
+  url: string;
+  madeAt: number;
+  lastAt: number | null;
+  lastResult: string | null; // the status of the answer, such as "200", or what went wrong
+  failingSince: number | null;
+  stoppedAt: number | null; // it gets nothing any more, until a test message works or it is set again
+  waiting: number;
+};
+export type HookJson = { hook: HookView | null };
+export type HookProblem = "bad-address" | "not-https" | "private-address";
+export type HookSetJson = { ok: true; hook: HookView; secret: string } | { ok: false; reason: HookProblem };
+
+// A verifier's questions, newest first. `next` is what to ask for the ones before them with
+// (`before`), if there are any.
+export type QueriesJson = { queries: ResultJson[]; next: string | null };
+
+// Where the pictures under the maps come from, if from anywhere, and whose they are.
+export type MapJson = { url: string | null; credit: string };
 
 // Whether becoming the admin from here takes a setup code.
 export type SetupJson = { needsCode: boolean };

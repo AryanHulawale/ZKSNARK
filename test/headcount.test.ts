@@ -133,7 +133,7 @@ test("a small number isn't shown, and nor is it that nearly all of the phones we
 
 test("only batches rated High, away from any rated Low, count", () => {
   const window = { tStart: 10_000, tEnd: 20_000 };
-  const batch = (tFrom: number, change = {}) => ({ tFrom, tTo: tFrom + 60, integrity: { readings: 6, ...CLEAN, ...change } });
+  const batch = (tFrom: number, change = {}) => ({ tFrom, tTo: tFrom + 60, receivedAt: tFrom + 61, integrity: { readings: 6, ...CLEAN, ...change } });
   const good = batch(12_000);
   const jumped = batch(17_000, { jumps: 1 });
   const coarse = batch(12_100, { coarse: 6 });

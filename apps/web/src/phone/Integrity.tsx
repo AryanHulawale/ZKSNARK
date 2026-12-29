@@ -22,7 +22,7 @@ function deniedTimes(low: readonly Span[]): Span[] {
 }
 
 export function Integrity({ s }: { s: Snapshot }) {
-  const rating = s.lastSeal && assess(s.lastSeal.integrity);
+  const rating = s.lastSeal && assess(s.lastSeal.integrity, s.lastSeal.late);
   const low = s.lowBatches;
   const latest = low[low.length - 1];
   const skew = s.clockSkew;

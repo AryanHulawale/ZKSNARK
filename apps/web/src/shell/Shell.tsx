@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../shared/Icon.tsx";
-import { onThisComputer, useKept, useServer } from "../shared/server.ts";
-import { hosted } from "../shared/space.ts";
+import { onThisComputer, onThisNetwork, useKept, useServer } from "../shared/server.ts";
 import { Note } from "../shared/ui.tsx";
 import { Brand, PartsBar, SideNav } from "./SideNav.tsx";
 import "./shell.css";
@@ -40,10 +39,10 @@ export function Shell({ path, onSearch, children }: { path: string; onSearch: ()
         </Drawer>
       )}
       <div className="content" id="content" tabIndex={-1}>
-        <ServerNotice />
+        <ServerNotice path={path} />
         {children}
       </div>
-      <PartsBar path={path} />
+      <PartsBar path={path} onMore={() => setDrawer(true)} />
     </div>
   );
 }
@@ -77,7 +76,7 @@ function Drawer({ onClose, children }: { onClose: () => void; children: ReactNod
 }
 
 // Shown on every screen while the server can't be reached, with what to do about it.
-function ServerNotice() {
+function ServerNotice({ path }: { path: string }) {
   const { up } = useServer();
   const kept = useKept();
   if (up !== false) {
@@ -90,19 +89,21 @@ function ServerNotice() {
       </div>
     );
   }
+  const [here, nearby] = [onThisComputer(), onThisNetwork()];
+  if (!here && path.startsWith("/phone")) return null; // which says it itself, and what it means for the recording
   return (
     <div className="server-off">
       <Note tone="wait" alert>
-        <strong>{hosted ? "The QueryGuard server can't be reached." : "The QueryGuard server isn't running."}</strong>{" "}
-        {onThisComputer() ? (
+        <strong>{here || nearby ? "The QueryGuard server isn't running." : "The QueryGuard server can't be reached."}</strong>{" "}
+        {here ? (
           <>
             In the queryguard folder, run <code>{location.port === "5173" ? "npm run dev" : "npm start"}</code>. This page carries on by itself once
             it's up.
           </>
-        ) : hosted ? (
-          "Check this device's internet connection. This page carries on by itself once the server answers."
-        ) : (
+        ) : nearby ? (
           "Check that the computer it runs on is awake and on the same network. This page carries on by itself once it's back."
+        ) : (
+          "Check this device's internet connection. This page carries on by itself once the server answers."
         )}
       </Note>
     </div>

@@ -4,6 +4,7 @@ import {
   areaOf,
   contains,
   distanceSquared,
+  edgeOf,
   encodePoint,
   isInside,
   MAX_CORNERS,
@@ -13,6 +14,7 @@ import {
   widthOf,
   zoneFor,
   type Corner,
+  type Shape,
 } from "../packages/core/src/geo.ts";
 
 // Gateway of India, Mumbai - a convenient real-world reference point.
@@ -147,6 +149,73 @@ test("a point is inside a shape only on the inner side of every edge", () => {
   ] as const) {
     assert.equal(isInside(at(spot(north, east)), zone), inside, `${north} m north, ${east} m east`);
   }
+});
+
+// About the size of Maharashtra: 850 km across.
+const STATE = shapeWith([[20.2, 72.7], [21.6, 74.5], [21.5, 79], [20.6, 80.9], [19, 80.3], [15.7, 74], [15.7, 73.6], [18, 72.8]].map(([lat, lon]) => ({ lat, lon })));
+
+test("a zone may be as large as a state, and its edges are still sharp", () => {
+  const zone = zoneFor(STATE);
+  assert.ok(STATE.radiusMetres > 400_000 && zone.r < 1n << 40n);
+  for (const edge of [...zone.a, ...zone.b]) assert.ok(edge >= 0n && edge < 1n << 22n, "what the circuit has room for");
+  for (const c of zone.c) assert.ok(c >= 0n && c < 1n << 70n);
+  const corners = STATE.corners!;
+  for (const [i, p] of corners.entries()) {
+    const q = corners[(i + 1) % corners.length];
+    const [north, east] = [(q.lat - p.lat) * 110_700, (q.lon - p.lon) * 105_300];
+    const long = Math.hypot(north, east);
+    for (const share of [0.02, 0.5, 0.98]) {
+      for (const metres of [2, -2]) { // into the shape, and out of it
+        const by = { lat: ((east / long) * metres) / 110_700, lon: ((-north / long) * metres) / 105_300 };
+        const beside = { lat: p.lat + share * (q.lat - p.lat) + by.lat, lon: p.lon + share * (q.lon - p.lon) + by.lon };
+        assert.equal(isInside(at(beside), zone), metres > 0, `edge ${i}, ${share}, ${metres} m`);
+      }
+    }
+    assert.ok(distanceSquared(at(p), zone) <= zone.r * zone.r, `corner ${i} is in its circle`);
+  }
+});
+
+test("a circle inside a larger area is measured by the circuit's map for that circle", () => {
+  // Points on the edge of the inner circle, as the circuit sees it.
+  const around = (z: { lat: number; lon: number; radiusMetres: number }) => {
+    const { kLat, kLon } = zoneFor(z);
+    return Array.from({ length: 360 }, (_, i) => {
+      const turn = (i * Math.PI) / 180;
+      return at({ lat: z.lat + (z.radiusMetres * Math.sin(turn)) / Number(kLat), lon: z.lon + (z.radiusMetres * Math.cos(turn)) / Number(kLon) });
+    });
+  };
+  const everyPoint = (outer: Shape, z: Parameters<typeof around>[0]) => around(z).every((p) => isInside(p, zoneFor(outer)));
+  const CITY = { lat: 21, lon: 78, radiusMetres: 50_000 };
+  for (const [outer, radiusMetres] of [[STATE, 50_000], [CITY, 20_000]] as const) {
+    for (let turn = 0; turn < 2 * Math.PI; turn += 0.3) {
+      const out = (metres: number) => ({ lat: outer.lat + (metres * Math.sin(turn)) / 110_700, lon: outer.lon + (metres * Math.cos(turn)) / 104_000, radiusMetres });
+      let [inside, outside] = [0, 2 * outer.radiusMetres]; // how far it can move this way before some of it is out
+      while (outside - inside > 1) {
+        const middle = (inside + outside) / 2;
+        if (everyPoint(outer, out(middle))) inside = middle;
+        else outside = middle;
+      }
+      assert.deepEqual([contains(outer, out(inside - 40)), contains(outer, out(outside + 40))], [true, false], `${inside} m towards ${turn}`);
+    }
+  }
+});
+
+test("drawn on a map, an area's edge runs where the circuit has it", () => {
+  const CITY = { ...MUMBAI, radiusMetres: 50_000 };
+  for (const area of [CITY, STATE, CAMPUS, { ...MUMBAI, radiusMetres: 100 }]) {
+    const edge = edgeOf(area);
+    const zone = zoneFor(area);
+    // A little towards the middle is inside, and a little away from it isn't.
+    const moved = (c: Corner, by: number) => at({ lat: area.lat + (c.lat - area.lat) * by, lon: area.lon + (c.lon - area.lon) * by });
+    const nudge = Math.max(2, area.radiusMetres * 1e-5) / area.radiusMetres;
+    for (const c of edge) assert.deepEqual([isInside(moved(c, 1 - 4 * nudge), zone), isInside(moved(c, 1 + 4 * nudge), zone)], [true, false], JSON.stringify(c));
+    for (const [i, c] of edge.entries()) {
+      const next = edge[(i + 1) % edge.length];
+      const step = Math.hypot((next.lat - c.lat) * 110_700, (next.lon - c.lon) * 105_300);
+      assert.ok(step < 25_000 || step < area.radiusMetres / 10, `${step} m between two points`);
+    }
+  }
+  assert.deepEqual(edgeOf(CAMPUS), CAMPUS.corners, "a small shape needs no points but its corners");
 });
 
 test("a circle has edges that let everything through", () => {

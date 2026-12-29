@@ -2,19 +2,21 @@
 
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { assess } from "#core/integrity.ts";
+import { keepingFor } from "#core/keeping.ts";
 import { isAlarming } from "../shared/auditText.ts";
-import { clock, dayClock, findingsText, plural, spanText } from "../shared/format.ts";
+import { clock, dayClock, findingsText, lasting, plural, spanText } from "../shared/format.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { Rating } from "../shared/Rating.tsx";
 import { EmptySeal, Seal } from "../shared/Seal.tsx";
 import { useStayAwake } from "../shared/stayAwake.ts";
 import { Badge, Card, Empty, Gate, Loading, Note, PageHead } from "../shared/ui.tsx";
 import { useOpenParts } from "../shell/parts.ts";
-import { PHONE_PARTS } from "../shell/screens.ts";
+import { PHONE_PARTS } from "../shell/places.ts";
 import { usePart } from "../shell/usePart.ts";
 import type { PhoneEngine, Snapshot } from "./engine.ts";
 import { CountMe, HeadcountCards } from "./HeadcountCards.tsx";
 import { Integrity } from "./Integrity.tsx";
+import { Invitation } from "./Invitation.tsx";
 import { KeptBack } from "./KeptBack.tsx";
 import { Location } from "./Location.tsx";
 import { Notice, useLanguage } from "./Notice.tsx";
@@ -98,6 +100,7 @@ export function PhoneApp({ engine }: { engine: PhoneEngine }) {
             The server's log doesn't hold up: something in it was changed or left out.
           </Note>
         )}
+        {s.invited && <Invitation invited={s.invited} s={s} engine={engine} />}
         {part === "/phone" && (
           <>
             <NextStep s={s} newAdmin={newAdmin} onPrivacy={() => open(PRIVACY)} />
@@ -114,7 +117,7 @@ export function PhoneApp({ engine }: { engine: PhoneEngine }) {
             side={
               <>
                 <RulesCard rules={s.rules} offer={s.offer} onAccept={(authorizer) => void engine.acceptAuthorizer(authorizer)} />
-                <HowItIsUsed />
+                <HowItIsUsed s={s} />
               </>
             }
           >
@@ -188,11 +191,11 @@ function Recording({ s, paused, onStart }: { s: Snapshot; paused: boolean; onSta
   );
 }
 
-function HowItIsUsed() {
+function HowItIsUsed({ s }: { s: Snapshot }) {
   const [language, setLanguage] = useLanguage();
   return (
     <Card title="How your location is used">
-      <Notice language={language} onLanguage={setLanguage} />
+      <Notice rules={s.rules.registry} language={language} onLanguage={setLanguage} />
     </Card>
   );
 }
@@ -201,7 +204,7 @@ function HowItIsUsed() {
 function NextStep({ s, newAdmin, onPrivacy }: { s: Snapshot; newAdmin: boolean; onPrivacy: () => void }) {
   const { registry, organisations, consents } = s.rules;
   const nobody = registry && organisations.length > 0 && !Object.values(consents).some((c) => c.granted);
-  if (!newAdmin && !nobody) return null;
+  if (!newAdmin && (!nobody || s.invited)) return null;
   return (
     <Note
       tone={newAdmin ? "wait" : "info"}
@@ -220,7 +223,7 @@ function NextStep({ s, newAdmin, onPrivacy }: { s: Snapshot; newAdmin: boolean; 
 
 function SealPlate({ s, onSeal }: { s: Snapshot; onSeal: () => void }) {
   const seal = s.lastSeal;
-  const rating = seal && assess(seal.integrity);
+  const rating = seal && assess(seal.integrity, seal.late);
   return (
     <section className="plate" aria-labelledby="seal-title">
       {seal ? <Seal key={seal.root} value={seal.root} size={132} draw label="Seal of your latest batch" /> : <EmptySeal size={132} />}
@@ -240,8 +243,8 @@ function SealPlate({ s, onSeal }: { s: Snapshot; onSeal: () => void }) {
               {rating.findings.length > 0 && <>, with {findingsText(rating.findings)}</>}
             </span>
           )}
-          <span className="quiet">{plural(s.open, "reading")} waiting for the next seal</span>
-          <span className="quiet">{plural(s.kept, "batch", "batches")} kept here for 24 hours</span>
+          <span className="quiet">{plural(s.open, "reading")} {s.away ? "waiting for the server" : "waiting for the next seal"}</span>
+          <span className="quiet">{plural(s.kept, "batch", "batches")} kept here for {lasting(keepingFor(s.rules.registry?.policy).phone)}</span>
           {s.unsent > 0 && <span className="quiet">{plural(s.unsent, "batch", "batches")} waiting to be sent</span>}
         </div>
         <div className="actions">

@@ -248,7 +248,7 @@ test("only well-formed counts are accepted from a phone", () => {
 });
 
 test("several batches together are as good as the worst of them", () => {
-  const batches = [{}, { gaps: 1 }, { coarse: 11 }, { clockOff: true }].map((change) => ({ readings: 11, ...CLEAN, ...change }));
+  const batches = [{}, { gaps: 1 }, { coarse: 11 }, { clockOff: true }].map((change) => ({ integrity: { readings: 11, ...CLEAN, ...change } }));
   assert.deepEqual(worstOf(batches), { score: 70, level: "medium", findings: ["coarse"] }, "of two equals, the first");
   assert.deepEqual(worstOf(batches.slice(0, 1)), { score: 100, level: "high", findings: [] });
 });

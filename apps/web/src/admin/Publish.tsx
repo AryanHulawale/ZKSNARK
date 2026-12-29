@@ -2,31 +2,11 @@
 // published, and once more to read through before it is.
 
 import { useState } from "react";
-import type { Change } from "#core/draft.ts";
-import type { Policy } from "#core/registry.ts";
+import { ChangeList } from "../shared/ChangeList.tsx";
+import type { Listed } from "../shared/changes.ts";
 import { Dialog } from "../shared/Dialog.tsx";
-import { day, metres, plural } from "../shared/format.ts";
-import { Icon, type IconName } from "../shared/Icon.tsx";
-import { gridText, POLICY_NAMES } from "./Limits.tsx";
-
-export type Listed = { icon: IconName; text: string };
-
-const KIND_ICONS: Record<string, IconName> = { added: "plus", removed: "minus", changed: "edit" };
-
-function policyValue(field: keyof Policy, value: Policy[keyof Policy]): string {
-  if (field === "refusals") return value === "uniform" ? "read as no proof" : "say why";
-  if (field === "budget") return `${value}`;
-  if (field === "gridStep") return gridText(Number(value));
-  return field === "pooledMetres" && value === 0 ? "no limit" : metres(Number(value));
-}
-
-export function listed(c: Change): Listed {
-  if (c.what === "policy") return { icon: "limits", text: `${POLICY_NAMES[c.field]} from ${policyValue(c.field, c.from)} to ${policyValue(c.field, c.to)}` };
-  const icon = KIND_ICONS[c.kind] ?? "edit";
-  if (c.what === "zone") return { icon, text: `${c.item.name} ${c.kind}` };
-  if (c.kind === "removed") return { icon, text: `${c.item.name} no longer approved` };
-  return { icon, text: `${c.item.name} approved until ${day(c.item.expiresAt)}, for ${c.item.purposes.join(", ")}` };
-}
+import { plural } from "../shared/format.ts";
+import { Icon } from "../shared/Icon.tsx";
 
 type Props = { changes: Listed[]; next: number; problem: string | undefined; busy: boolean; onPublish: () => Promise<boolean>; onDiscard?: () => void };
 
@@ -67,14 +47,7 @@ export function PublishBar({ changes, next, problem, busy, onPublish, onDiscard 
           }
         >
           <p className="quiet">This browser signs it. Every phone and dashboard takes it over the next time it looks.</p>
-          <ul className="publish-changes">
-            {changes.map(({ icon, text }) => (
-              <li key={text}>
-                <Icon name={icon} size={16} />
-                {text}
-              </li>
-            ))}
-          </ul>
+          <ChangeList changes={changes} />
           {problem && (
             <p className="error" role="alert">
               {problem}

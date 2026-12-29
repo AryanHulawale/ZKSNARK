@@ -1,0 +1,7 @@
+# The web server in front of QueryGuard (compose.yaml). It gets the certificate for the name
+# by itself, renews it, and passes every request on.
+
+{$QG_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy queryguard:3000
+}

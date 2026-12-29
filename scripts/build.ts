@@ -1,25 +1,31 @@
-// Compile the circuits and run a LOCAL DEVELOPMENT trusted setup.
+// Compile the circuits, and make the keys that proofs are made and checked with.
 //
-// The setup here has a single contributor with random entropy, which is fine
-// for development, tests and demos but NOT for production: a real deployment
-// needs a multi-party ceremony (or a transparent-setup proof system).
+//   npm run build               whatever is missing or out of date; what is there stays
+//   npm run build -- --again    all of it, with new keys
+//
+// An answer can be checked only with the keys it was proved with, so a server keeps the ones
+// it has: new ones are made only when somebody asks, or when a circuit has changed.
+//
+// The setup here has a single contributor, this computer. Whoever kept its random numbers
+// could make false proofs, so where that matters the keys should come from a ceremony with
+// several people, or from a proof system without a setup.
 
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as snarkjs from "snarkjs";
+import { backupFolder, settingsOrExit } from "../apps/api/src/config.ts";
+import { saveKeys } from "../apps/api/src/keyCopies.ts";
 import { CIRCUITS, type CircuitName } from "../packages/core/src/circuit.ts";
-import { artifacts, BUILD_DIR } from "../packages/core/src/zk.ts";
+import { artifacts, BUILD_DIR, COMPILER_OPTIONS, notBuilt, stampFile, stampOf } from "../packages/core/src/zk.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCES = path.join(ROOT, "circuits");
 const PTAU_POWER = 13; // 2^13 = 8,192: the headcount circuit's constraints and public inputs just fit
 const ptau = (name: string) => path.join(BUILD_DIR, `pot${PTAU_POWER}_${name}.ptau`);
-// Full simplification halves the geofence circuit, and so the time a proof takes.
-const OPTIONS = ["--O2", "--r1cs", "--wasm"];
 
 function run(cmd: string, args: string[], cwd: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -33,7 +39,7 @@ function run(cmd: string, args: string[], cwd: string): Promise<void> {
 // runs in circuits/. On Linux it can't read anything above that either (it takes "../x" for
 // "x"), so it gets a copy of circomlib in there.
 const LIBRARY = path.join(BUILD_DIR, "library");
-export const compilerArgs = (name: CircuitName) => [`${name}.circom`, ...OPTIONS, "-o", "build", "-l", "build/library"];
+export const compilerArgs = (name: CircuitName) => [`${name}.circom`, ...COMPILER_OPTIONS, "-o", "build", "-l", "build/library"];
 
 async function compile(name: CircuitName): Promise<void> {
   await mkdir(BUILD_DIR, { recursive: true });
@@ -62,45 +68,32 @@ async function setup(names: readonly CircuitName[]): Promise<void> {
       await snarkjs.zKey.contribute(first, zkey, "dev contribution", randomBytes(32).toString("hex"));
       await writeFile(vkey, JSON.stringify(await snarkjs.zKey.exportVerificationKey(zkey), null, 2));
       await rm(first);
-      await writeFile(stampFile(name), await stamp(name));
+      await writeFile(stampFile(name), await stampOf(name));
     }
   } finally {
     await curve.terminate();
   }
 }
 
-// What a circuit was built from. When its source or the options change, its proving key
-// no longer fits, and it is built again.
-const stampFile = (name: CircuitName) => path.join(BUILD_DIR, `${name}.stamp`);
+export const toBuild = (args: readonly string[], missing: readonly CircuitName[]): readonly CircuitName[] => (args.includes("--again") ? CIRCUITS : missing);
 
-async function stamp(name: CircuitName): Promise<string> {
-  const hash = createHash("sha256").update(OPTIONS.join(" "));
-  // Without line endings, which git may change.
-  for (const file of ["templates.circom", `${name}.circom`]) hash.update((await readFile(path.join(SOURCES, file), "utf8")).replaceAll("\r", ""));
-  return hash.digest("hex");
-}
-
-async function isBuilt(name: CircuitName): Promise<boolean> {
-  if (!Object.values(artifacts(name)).every(existsSync) || !existsSync(stampFile(name))) return false;
-  return (await readFile(stampFile(name), "utf8")) === (await stamp(name));
-}
-
-export async function build(names: readonly CircuitName[] = CIRCUITS): Promise<void> {
+async function build(names: readonly CircuitName[]): Promise<void> {
   if (names.length === 0) return;
   for (const name of names) await compile(name);
   await setup(names);
 }
 
-export async function ensureArtifacts(): Promise<void> {
-  const missing: CircuitName[] = [];
-  for (const name of CIRCUITS) if (!(await isBuilt(name))) missing.push(name);
-  await build(missing);
-}
+export const ensureArtifacts = async (): Promise<void> => build(await notBuilt());
 
-// `node scripts/build.ts` rebuilds the circuits (keeping the powers of tau).
-// `node scripts/build.ts --if-missing` builds only what is missing or out of date. npm test
-// runs it first, so test files running in parallel never race to compile a circuit.
+// npm test runs this first, so test files running in parallel never race to compile a circuit.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await (process.argv.includes("--if-missing") ? ensureArtifacts() : build());
+  const args = process.argv.slice(2);
+  const names = toBuild(args, await notBuilt());
+  if (names.length > 0) {
+    const kept = saveKeys(BUILD_DIR, backupFolder(settingsOrExit()), Date.now());
+    if (kept) console.log("The keys until now are kept in", kept);
+    console.log("Making the circuits and their keys. This is done once, and takes a few minutes.");
+  }
+  await build(names);
   console.log("circuits ready:", BUILD_DIR);
 }

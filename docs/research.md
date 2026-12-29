@@ -199,7 +199,32 @@ a fair reason to check attendance, and people have a fair reason not to be follo
 Semaphore's nullifier is a hash of a topic and a person's secret, so the same person can't be counted twice
 on one topic. A headcount's mark works the same way.
 
-## 13. Looked for, and not found
+## 13. Twelve fields, and what they ask for
+
+What we read about the fields on the website's **Industries** pages, and what came of it. Much of it is
+only search results or parts of a page, as [the list](#sources) says. It isn't legal advice, and QueryGuard
+doesn't promise that a rule is met.
+
+| Field | What was found | What it changed |
+|---|---|---|
+| Home care, United States | Electronic visit verification asks for six things: the service, who got it, who gave it, the date, the place, and when it began and ended. It has to work without a connection, and a visit entered by hand needs a reason and a trail [29] | Marks by hand carry a reason and stay beside what the phone showed. Phones record offline. The page says that such programmes want more than a place and a time |
+| Vehicles and staff, France | The data protection authority: nothing outside working hours, staff can switch it off, two months as a rule, a year to prove visits, five for working time [30] | Quiet hours, a pause, and a setting for how long answers are kept |
+| Public works, India | The NMMS app takes two photographs with a position each day [31], and the ministry itself reported misuse, such as photographs of photographs [32] | Marks by hand for people without a phone, and site screens. The page says that crews who share a phone need the roll on paper |
+| Betting, Massachusetts | A place is checked again after five minutes near the state's border, and by a certified lab [33] | Zones up to 1,000 km across, "outside" questions and questions "throughout". The page says that QueryGuard isn't certified |
+| Forestry and farming, European Union | Plots of more than four hectares are given as polygons, in GeoJSON, with six decimals [34], and records are kept for five years [35] | Zones are imported and exported as GeoJSON. Answers can be kept for up to ten years |
+| Working from abroad | The OECD's comments of November 2025 look at whether somebody works from there for half their time or more [36] | A region as a zone, with one question a day instead of a trace |
+| Lending, India | The central bank asked for the position of places that take payments [37] | An idea for the insurance and lending page. Whether the rule is still in force wasn't checked |
+
+**Other software.** Webhooks follow the Standard Webhooks rules [38], so that existing libraries can check
+them: an id, a time and an HMAC over both and the message. From OWASP's advice [39]: only HTTPS, no
+addresses inside a private network, no following of redirects, and a short wait. A message names the
+question and never the phone, so a receiver that leaks gives little away.
+
+**Running it.** SQLite can carry a server in earnest if one process writes, and copies are made while it
+runs [40]. Limits for each caller, and never more data in an answer than asked for, are on OWASP's list for
+APIs [41].
+
+## 14. Looked for, and not found
 
 - **A paper on proving how long somebody stayed,** without showing where. Asking "in parts" is our own way:
   the time is cut into equal stretches, and each one needs a proof.
@@ -242,3 +267,16 @@ only a search result was seen.
 | 26 | C2SP, [Transparency log cosignatures](https://github.com/C2SP/C2SP/blob/main/tlog-cosignature.md) | Search only |
 | 27 | [Practical relay attacks on Apple's AirTags](https://arxiv.org/abs/2604.10138), 2026; NXP, [tags that sign each tap](https://www.nxp.jp/docs/en/application-note/AN12196.pdf) | Search only |
 | 28 | iden3, [snarkjs](https://github.com/iden3/snarkjs), on how to hold such a ceremony | Search only |
+| 29 | Centers for Medicare & Medicaid Services, [EVV best practices](https://www.medicaid.gov/medicaid/program-integrity/download/EVV_Best_Practices_State_Briefing_Deck_Dec_2026.pdf), December 2026 | In part |
+| 30 | CNIL, [La géolocalisation des véhicules des salariés](https://www.cnil.fr/fr/la-geolocalisation-des-vehicules-des-salaries), 30 May 2023 | In full |
+| 31 | Government of India, [on the National Mobile Monitoring System](https://pib.gov.in/PressReleasePage.aspx?PRID=2110305); The Wire, [Two photos or no pay](https://thewire.in/labour/two-photos-or-no-pay-how-the-nmms-app-has-reduced-mgnregs-to-a-farce) | Search only |
+| 32 | Down To Earth, [on the ministry's findings of misuse](https://www.downtoearth.org.in/governance/rural-ministry-backtracks-on-digital-first-attendance-system-for-mgnregs-workers-after-misuse-and-manipulation-instances) | Search only |
+| 33 | Massachusetts Gaming Commission, [205 CMR 243](https://massgaming.com/wp-content/uploads/205-CMR-243.00.pdf), the rules on location | In part |
+| 34 | European Commission, [GeoJSON file description](https://eudr.webcloud.ec.europa.eu/tracesnt/help/eudr-documentation/operator/geojson-description.html) for the deforestation regulation | Search only |
+| 35 | European Commission, [Traceability and geolocation](https://green-forum.ec.europa.eu/nature-and-biodiversity/deforestation-regulation-implementation/traceability-and-geolocation-commodities-subject-eudr_en) | Search only |
+| 36 | [Ogletree Deakins](https://ogletree.com/insights/cross-border-remote-work-and-permanent-establishment-mitigating-risk-for-multinational-employers/) and [KPMG](https://kpmg.com/us/en/articles/2026/oecd-commentary-home-office.html) on the OECD's comments | Search only |
+| 37 | Reserve Bank of India, [on geo-tagging](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=12260&Mode=0) | Search only |
+| 38 | [Standard Webhooks](https://raw.githubusercontent.com/standard-webhooks/standard-webhooks/main/spec/standard-webhooks.md), the specification | In full |
+| 39 | OWASP, [Webhook Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Webhook_Security_Cheat_Sheet.html) | In full |
+| 40 | Litestream, [Tips](https://litestream.io/tips/) for SQLite on servers | Search only |
+| 41 | OWASP, [API Security Top 10](https://owasp.org/API-Security/) | Search only |

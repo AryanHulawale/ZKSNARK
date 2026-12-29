@@ -19,7 +19,7 @@ const clean = { readings: 11, simulated: 0, jumps: 0, glides: 0, coarse: 0, tooP
 const batchA = { deviceId: "dev-a", root: "111", tFrom: 100, tTo: 200, integrity: clean, witness: "witness-a", signature: "sig-a" };
 const siteA: NewVerifier = { verifierId: "site-a-security", name: "Site A security desk", organisation: "Site A", createdAt: 50 };
 const siteB: NewVerifier = { verifierId: "site-b-gate", name: "Site B gate", organisation: "Site B", createdAt: 60 };
-const noKey = { publicKey: null, keyAt: null };
+const noKey = { publicKey: null, keyAt: null, closedAt: null };
 const grantA = { deviceId: "dev-a", verifierId: "site-a-security", granted: true, time: 100, signature: "consent-1" };
 const limit = { organisation: "Site A", budget: 100 };
 const proof = { pi_a: ["1", "2", "1"], pi_b: [["1", "2"], ["3", "4"], ["1", "0"]], pi_c: ["1", "2", "1"], protocol: "groth16", curve: "bn128" };
@@ -219,6 +219,29 @@ test("a verifier's questions are listed newest first, and only its own", async (
   assert.deepEqual((await store.queriesBy("site-a-security")).map((q) => q.queryId), ["a-2", "a-1"]);
 });
 
+test("a long list comes in pages, and can be about a period only", async () => {
+  const store = await ready();
+  for (let i = 1; i <= 7; i++) await ask(store, { queryId: `q-${i}`, tStart: i * 1000, tEnd: i * 1000 + 600 });
+  const ids = async (page: Parameters<SqliteStore["queriesBy"]>[1]) => (await store.queriesBy("site-a-security", page)).map((q) => q.queryId);
+  assert.deepEqual(await ids({ limit: 3 }), ["q-7", "q-6", "q-5"]);
+  const { seq } = (await store.query("q-5"))!;
+  assert.deepEqual(await ids({ limit: 3, before: seq }), ["q-4", "q-3", "q-2"]);
+  // Its time has to touch the period, whenever it was asked.
+  assert.deepEqual(await ids({ from: 2600, to: 4000 }), ["q-4", "q-3", "q-2"]);
+  assert.deepEqual(await ids({ from: 2601, to: 3999 }), ["q-3"]);
+  assert.deepEqual(await ids({ from: 2000, to: 9999, before: seq, limit: 1 }), ["q-4"]);
+});
+
+test("a closed account's token opens nothing, until it gets a new one", async () => {
+  const store = await ready();
+  assert.equal(await store.closeVerifier("site-a-security", 500), true);
+  assert.equal(await store.verifierByTokenHash("hash-a"), undefined);
+  assert.equal((await store.verifier("site-a-security"))?.closedAt, 500, "it is still known, for what it asked before");
+  assert.equal(await store.closeVerifier("nobody", 500), false);
+  await store.setToken("site-a-security", "hash-new");
+  assert.deepEqual([(await store.verifierByTokenHash("hash-new"))?.closedAt, await store.verifierByTokenHash("hash-a")], [null, undefined]);
+});
+
 // ---------------- the budget ----------------
 
 test("the budget counts an organisation's questions to one phone, whichever of its verifiers asks", async () => {
@@ -339,7 +362,9 @@ test("a verifier sees only the phones that currently let it ask", async () => {
   for (const id of ["dev-b", "dev-c"]) await store.addDevice({ deviceId: id, publicKey: `pk-${id}` });
   await store.setConsent({ ...grantA, deviceId: "dev-b", time: 110 }, 110);
   await store.setConsent({ ...grantA, deviceId: "dev-b", granted: false, time: 120 }, 120);
-  assert.deepEqual(await store.devicesConsentingTo("site-a-security"), [{ deviceId: "dev-a", since: 100 }]);
+  assert.deepEqual(await store.devicesConsentingTo("site-a-security"), [{ deviceId: "dev-a", since: 100, invite: null }]);
+  await store.setConsent({ ...grantA, deviceId: "dev-c", time: 130, invite: "taken-up" }, 130);
+  assert.deepEqual(await store.devicesConsentingTo("site-a-security"), [{ deviceId: "dev-c", since: 130, invite: "taken-up" }, { deviceId: "dev-a", since: 100, invite: null }]);
   assert.deepEqual(
     (await store.consentsOf("dev-b")).map((c) => [c.verifierId, c.granted]),
     [["site-a-security", false]],
@@ -799,7 +824,15 @@ test("a database made for a different schema version is refused, not silently re
 
 // Turn a database into what version 5 would have made of the same: no tree, no batches on
 // record, and the phone's id in the log's entries themselves.
+// The tables of version 6 with what is in them now: the last change only added to them.
+function asVersion6(db: DatabaseSync) {
+  db.exec(`
+    DROP INDEX queries_by_time; DROP TABLE deliveries; DROP TABLE hooks;
+    ALTER TABLE verifiers DROP COLUMN closed_at; ALTER TABLE consents DROP COLUMN invite; PRAGMA user_version = 6`);
+}
+
 function asVersion5(db: DatabaseSync) {
+  asVersion6(db);
   const entries = db.prepare("SELECT * FROM audit WHERE type != 'batches' ORDER BY seq").all() as Record<string, string | number | null>[];
   db.exec("DELETE FROM audit");
   let prevHash = "";
@@ -861,6 +894,26 @@ test("a database from an earlier version is brought up to date in place, and kee
   }
 });
 
+test("one that had the signed log already keeps it as it was", async () => {
+  const db = new DatabaseSync(":memory:");
+  const before = new SqliteStore(db);
+  const now = columns(db);
+  await before.addDevice({ deviceId: "dev-a", publicKey: "pk-a" });
+  await before.addVerifier(siteA, "hash-a");
+  await before.setConsent(grantA, 100);
+  await before.appendCommitment(batchA, 210);
+  await ask(before, {}, 250);
+  const [log, tree, place, key] = [await before.audit(), await before.logTree(), await before.placeOf("dev-a", "111"), await before.logKey()];
+  asVersion6(db);
+
+  const store = new SqliteStore(db);
+  assert.deepEqual(columns(db), now, "the same tables as a new one");
+  assert.deepEqual([await store.audit(), await store.logTree(), await store.placeOf("dev-a", "111"), await store.logKey()], [log, tree, place, key]);
+  assert.equal((await store.verifierByTokenHash("hash-a"))?.closedAt, null);
+  await ask(store, { queryId: "q-2" }, 260);
+  assert.equal((await verifyAudit(await store.audit())).ok, true, "and goes on from there");
+});
+
 test("a file from an earlier version is kept under another name, and a new one started", async () => {
   const folder = mkdtempSync(path.join(os.tmpdir(), "queryguard-files-"));
   const file = path.join(folder, "queryguard.db");
@@ -877,7 +930,7 @@ test("a file from an earlier version is kept under another name, and a new one s
     const again = openStore(file);
     assert.ok(again.setAside === undefined && (await again.store.device("dev-a")));
     again.store.close();
-    for (const downgrade of [asVersion5, asVersion4]) {
+    for (const downgrade of [asVersion6, asVersion5, asVersion4]) {
       const before = new DatabaseSync(file);
       downgrade(before);
       before.close();

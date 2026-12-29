@@ -300,6 +300,29 @@
 
 /* ---- the notice, and the first start on a real phone ---- */
 
+.run-by {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.3rem 0.8rem;
+  margin-bottom: 1.1rem;
+}
+
+.run-by .icon {
+  margin-top: 0.12rem;
+  color: var(--intaglio);
+}
+
+.run-by p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.run-by-notice {
+  grid-column: 2;
+  color: var(--slate);
+  white-space: pre-line;
+}
+
 .notice-items {
   display: grid;
   gap: 0.9rem;
@@ -420,4 +443,11 @@
     margin: 1.25rem -1rem -3rem;
     padding-inline: 1rem;
   }
+}
+
+.invitation {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 1.1rem;
+  padding-left: 1.1rem;
 }

@@ -1,96 +1,71 @@
-// The demo's story: a college with a hall, ten people with phones, and what of it goes into
-// the server's rules. It stands on an open ground in Mumbai, away from where the maps open.
+// What a demo adds to the server's rules, and where its people are.
 
 import { squareAround, type Draft } from "#core/draft.ts";
 import { offsetMetres, widthOf, type Shape } from "#core/geo.ts";
-import { MAX_RADIUS_METRES, sameName, snapToGrid, type Policy, type RegisteredZone } from "#core/registry.ts";
+import { MAX_CIRCLE_METRES, sameName, snapToGrid, type Policy, type RegisteredZone } from "#core/registry.ts";
+import { SCENES, type Person, type Scene } from "./scenes.ts";
 
-export const VERIFIER_ID = "demo-college";
-export const VERIFIER_NAME = "Demo attendance desk";
-export const ORGANISATION = "Demo College";
-export const PURPOSE = "Attendance";
-export const BEEN_SECONDS = 15 * 60; // how long everyone has been where they are when the demo starts
+export const BEEN_SECONDS = 15 * 60; // how long everyone has been where they are when a demo starts
+export const MOVED_IN_SECONDS = 30; // between the last reading at an earlier place and the first where they are now
 
-const HALL_ID = "demo-hall";
-const CAMPUS_ID = "demo-campus";
-const CENTRE = { lat: 18.939, lon: 72.833 }; // Azad Maidan
 const APPROVED_SECONDS = 180 * 86_400;
 const RENEW_SECONDS = 60 * 86_400; // approve it afresh when less than this is left
 
 // ---------------- the rules ----------------
 
-const campusRadius = (hall: Shape) => Math.min(2 * hall.radiusMetres, MAX_RADIUS_METRES);
+const EVERY = Object.values(SCENES);
+const ZONES = new Set(EVERY.flatMap((s) => [s.inner.id, s.outer.id]));
+const VERIFIERS = new Set(EVERY.map((s) => s.verifierId));
 
-// A square hall and a round campus, as small as the admin's limits allow.
-export function demoZones(policy: Policy): { hall: RegisteredZone; campus: RegisteredZone } {
-  const centre = snapToGrid(CENTRE.lat, CENTRE.lon, policy.gridStep);
-  const hall = squareAround({ ...centre, radiusMetres: Math.max(100, policy.minRadiusMetres) }, policy.gridStep);
+const outerRadius = (inner: Shape) => Math.min(2 * inner.radiusMetres, MAX_CIRCLE_METRES);
+
+// A square place, and a round one about it, as small as the admin's limits allow.
+export function demoZones({ inner: place, outer: around, centre, metres = 100 }: Scene, policy: Policy): { inner: RegisteredZone; outer: RegisteredZone } {
+  const middle = snapToGrid(centre.lat, centre.lon, policy.gridStep);
+  const inner = squareAround({ ...middle, radiusMetres: Math.max(metres, policy.minRadiusMetres) }, policy.gridStep);
   return {
-    hall: { ...hall, zoneId: HALL_ID, name: "Demo hall" },
-    campus: { ...centre, radiusMetres: campusRadius(hall), zoneId: CAMPUS_ID, name: "Demo campus" },
+    inner: { ...inner, zoneId: place.id, name: place.name },
+    outer: { ...middle, radiusMetres: outerRadius(inner), zoneId: around.id, name: around.name },
   };
 }
 
-export const hasDemo = (draft: Pick<Draft, "zones" | "verifiers">) =>
-  draft.zones.some((z) => z.zoneId === HALL_ID || z.zoneId === CAMPUS_ID) || draft.verifiers.some((v) => v.verifierId === VERIFIER_ID);
+export const hasDemo = (draft: Pick<Draft, "zones" | "verifiers">) => draft.zones.some((z) => ZONES.has(z.zoneId)) || draft.verifiers.some((v) => VERIFIERS.has(v.verifierId));
 
 export function withoutDemo(draft: Draft): Draft {
-  return {
-    ...draft,
-    zones: draft.zones.filter((z) => z.zoneId !== HALL_ID && z.zoneId !== CAMPUS_ID),
-    verifiers: draft.verifiers.filter((v) => v.verifierId !== VERIFIER_ID),
-  };
+  return { ...draft, zones: draft.zones.filter((z) => !ZONES.has(z.zoneId)), verifiers: draft.verifiers.filter((v) => !VERIFIERS.has(v.verifierId)) };
 }
 
-export function withDemo(draft: Draft, publicKey: string, now: number): Draft {
+// One demo is in the rules at a time.
+export function withDemo(draft: Draft, scene: Scene, publicKey: string, now: number): Draft {
+  const { verifierId, desk: name, purpose } = scene;
   const rest = withoutDemo(draft);
-  const { hall, campus } = demoZones(draft.policy);
-  const before = draft.verifiers.find((v) => v.verifierId === VERIFIER_ID);
+  const { inner, outer } = demoZones(scene, draft.policy);
+  const before = draft.verifiers.find((v) => v.verifierId === verifierId);
   const lasts = before !== undefined && before.publicKey === publicKey && before.expiresAt > now + RENEW_SECONDS;
-  const organisation = rest.verifiers.find((v) => sameName(v.organisation, ORGANISATION))?.organisation ?? ORGANISATION;
-  const college = { verifierId: VERIFIER_ID, name: VERIFIER_NAME, organisation, purposes: [PURPOSE], publicKey, expiresAt: lasts ? before.expiresAt : now + APPROVED_SECONDS };
-  return { ...rest, zones: [...rest.zones, hall, campus], verifiers: [...rest.verifiers, college] };
+  const organisation = rest.verifiers.find((v) => sameName(v.organisation, scene.organisation))?.organisation ?? scene.organisation;
+  const desk = { verifierId, name, organisation, purposes: [purpose], publicKey, expiresAt: lasts ? before.expiresAt : now + APPROVED_SECONDS };
+  return { ...rest, zones: [...rest.zones, inner, outer], verifiers: [...rest.verifiers, desk] };
 }
 
 // ---------------- the people ----------------
 
-export type Person = {
-  name: string;
-  where: "hall" | "campus" | "away";
-  spot: [east: number, north: number]; // from the middle of the hall; see spotOf() for how far 1 is
-  about: string;
-  hidesHall?: boolean;
-  fakes?: boolean; // its phone was kilometres away until halfway through
-};
-
-const IN_THE_HALL = "in the hall";
-
-export const PEOPLE: Person[] = [
-  { name: "Asha", where: "hall", spot: [0.3, 0.55], about: IN_THE_HALL },
-  { name: "Bilal", where: "hall", spot: [-0.55, 0.2], about: IN_THE_HALL },
-  { name: "Chitra", where: "hall", spot: [0.62, -0.5], about: IN_THE_HALL },
-  { name: "Dev", where: "hall", spot: [-0.25, -0.62], about: IN_THE_HALL },
-  { name: "Esha", where: "hall", spot: [-0.05, -0.08], about: IN_THE_HALL },
-  { name: "Farhan", where: "hall", spot: [-0.62, 0.72], about: IN_THE_HALL },
-  { name: "Gauri", where: "hall", spot: [0.72, 0.1], about: "in the hall, but told the phone to keep that place private", hidesHall: true },
-  { name: "Harsh", where: "campus", spot: [-1.05, -0.6], about: "in the canteen, outside the hall" },
-  { name: "Imran", where: "away", spot: [0.9, 0.55], about: "at home" },
-  { name: "Jaya", where: "hall", spot: [0.3, -0.75], about: "at home, 6 km away, with a fake location in the hall", fakes: true },
-];
-
-const FAR_METRES = 6000;
-
-// How far east and north of the middle of the hall someone is. For those in it, 1 is half its
-// width; for those on the campus, the distance to the hall's farthest corner; for the rest,
-// the radius of the campus. So they are where the story says in a hall of any size.
-export function spotOf({ where, spot: [east, north] }: Person, size: { half: number; corner: number; campus: number }): [east: number, north: number] {
-  const one = where === "hall" ? size.half : where === "campus" ? size.corner : size.campus;
+// How far east and north of the middle of the inner place someone is. For those in it, 1 is
+// half its width; for those near it, the distance to its farthest corner; for the rest, the
+// radius of the outer one. So they are where the story says in a place of any size.
+export function spotOf({ where, spot: [east, north] }: Person, size: { half: number; corner: number; outer: number }): [east: number, north: number] {
+  const one = where === "in" ? size.half : where === "near" ? size.corner : size.outer;
   return [east * one, north * one];
 }
 
-// Where someone is, or, for whoever fakes it, was before.
-export function placeOf(hall: Shape, person: Person, when: "now" | "before" = "now"): [lat: number, lon: number] {
-  const unit = offsetMetres(hall, { lat: hall.lat + 0.001, lon: hall.lon + 0.001 }); // a thousandth of a degree, in metres
-  const [east, north] = spotOf(person, { half: widthOf(hall) / 2, corner: hall.radiusMetres, campus: campusRadius(hall) });
-  return [hall.lat + (0.001 * (north + (when === "before" ? FAR_METRES : 0))) / unit.y, hall.lon + (0.001 * east) / unit.x];
+const JUST_OUTSIDE_METRES = 50;
+const FAR_METRES = 6000; // or twice as far as the outer place reaches, if that is more
+
+// Where someone is, or was until halfway through the time before.
+export function placeOf(inner: Shape, person: Person, when: "now" | "before" = "now"): [lat: number, lon: number] {
+  const unit = offsetMetres(inner, { lat: inner.lat + 0.001, lon: inner.lon + 0.001 }); // a thousandth of a degree, in metres
+  const size = { half: widthOf(inner) / 2, corner: inner.radiusMetres, outer: outerRadius(inner) };
+  let [east, north] = spotOf(person, size);
+  if (when === "before" && person.before === "far") north += Math.max(FAR_METRES, 2 * size.outer);
+  if (when === "before" && person.before === "near") east = size.corner + JUST_OUTSIDE_METRES;
+  return [inner.lat + (0.001 * north) / unit.y, inner.lon + (0.001 * east) / unit.x];
 }

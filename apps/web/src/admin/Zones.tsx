@@ -4,19 +4,22 @@
 
 import { useMemo, useRef, useState } from "react";
 import { circleAround, idFrom, reshaped, squareAround } from "#core/draft.ts";
+import type { Shape } from "#core/geo.ts";
 import { crossings, type Crossing } from "#core/guard.ts";
-import { MAX_RADIUS_METRES, snapToGrid, type Policy, type RegisteredZone } from "#core/registry.ts";
+import { MAX_CIRCLE_METRES, snapToGrid, type Policy, type RegisteredZone } from "#core/registry.ts";
 import type { SiteScreen } from "#core/siteScreens.ts";
 import { Link } from "../router.tsx";
 import { Fingerprint } from "../shared/Fingerprint.tsx";
-import { metres, sizeText } from "../shared/format.ts";
+import { metres, plural, sizeText } from "../shared/format.ts";
 import { Hint } from "../shared/Hint.tsx";
 import { Icon } from "../shared/Icon.tsx";
 import { NumberField } from "../shared/NumberField.tsx";
 import { Segmented } from "../shared/Segmented.tsx";
 import { DEFAULT_VIEW } from "../shared/tiles.ts";
+import { say } from "../shared/toast.tsx";
 import { Badge, Empty, Note } from "../shared/ui.tsx";
 import { GridMap } from "./GridMap.tsx";
+import { ExportZones, ImportZones } from "./ZoneFiles.tsx";
 
 const KINDS = [
   ["circle", "Circle"],
@@ -35,6 +38,8 @@ export function Zones(props: {
   const [chosen, setChosen] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null); // why the last click changed nothing
   const [left, setLeft] = useState<string | null>(null); // the zone just edited, or "removed": where the keyboard goes back to
+  const [file, setFile] = useState<"import" | "export" | null>(null); // the window that is open
+  const [look, setLook] = useState<readonly Shape[]>([]); // what the map should bring into view
   const view = useRef(DEFAULT_VIEW);
   const zone = chosen === null ? undefined : zones[chosen];
   const crossed = useMemo(() => crossings(zones, policy), [zones, policy]);
@@ -69,6 +74,13 @@ export function Zones(props: {
     const at = snapToGrid(view.current.lat, view.current.lon, policy.gridStep);
     onChange([...zones, { zoneId: newId(name, null), name, ...at, radiusMetres: policy.minRadiusMetres }]);
     choose(zones.length);
+  }
+
+  function addAll(more: RegisteredZone[]) {
+    onChange([...zones, ...more]);
+    setLook(more);
+    setFile(null);
+    say(`${plural(more.length, "zone")} added`);
   }
 
   function done() {
@@ -146,9 +158,31 @@ export function Zones(props: {
                 Add a zone
               </button>
             </header>
+            <div className="zones-files">
+              <button className="button quiet compact" onClick={() => setFile("import")}>
+                <Icon name="upload" size={16} />
+                Import
+              </button>
+              {zones.length > 0 && (
+                <button className="button quiet compact" onClick={() => setFile("export")}>
+                  <Icon name="download" size={16} />
+                  Export
+                </button>
+              )}
+            </div>
+            {file === "import" && (
+              <ImportZones
+                zones={zones}
+                taken={[...published, ...zones].map((z) => z.zoneId)}
+                policy={policy}
+                onAdd={addAll}
+                onClose={() => setFile(null)}
+              />
+            )}
+            {file === "export" && <ExportZones zones={zones} onClose={() => setFile(null)} />}
             {zones.length === 0 ? (
               <Empty icon="map" title="No zones yet">
-                Move the map to the place, then add one.
+                Move the map to the place, then add one. Or import places from a map program or a list.
               </Empty>
             ) : (
               <ul className="zone-list">
@@ -178,6 +212,7 @@ export function Zones(props: {
         chosen={zone ? chosen : null}
         unpublished={unpublished}
         gridStep={policy.gridStep}
+        look={look}
         tip={zone && (zone.corners ? "Click a crossing outside the shape to stretch it there, or a corner to take it away" : "Click the map to move the centre")}
         onChoose={choose}
         onPlace={place}
@@ -226,15 +261,17 @@ function CircleFields(props: { zone: RegisteredZone; policy: Policy; onPlace: (l
           id="zone-radius"
           value={zone.radiusMetres}
           min={policy.minRadiusMetres}
-          max={MAX_RADIUS_METRES}
+          max={MAX_CIRCLE_METRES}
           step={50}
           onTake={(typed) => {
-            const radius = Math.round(Math.max(policy.minRadiusMetres, Math.min(MAX_RADIUS_METRES, typed)));
+            const radius = Math.round(Math.max(policy.minRadiusMetres, Math.min(MAX_CIRCLE_METRES, typed)));
             onRadius(radius);
             return radius;
           }}
         />
-        <p className="quiet small">At least {metres(policy.minRadiusMetres)}, by the limits.</p>
+        <p className="quiet small">
+          From {metres(policy.minRadiusMetres)} to {metres(MAX_CIRCLE_METRES)}. A larger area has to be a shape.
+        </p>
       </div>
       <div className="field zone-centre">
         <div>

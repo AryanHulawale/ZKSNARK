@@ -10,17 +10,32 @@ import { get } from "../shared/http.ts";
 import { verifyProof } from "../shared/proofs.ts";
 import { fetchEdition } from "./rules.ts";
 
-export type Check = { state: "checking" } | { state: "valid" } | { state: "invalid"; reason: string };
+// `again`: something was missing for the check, so it says nothing about the answer yet.
+export type Check = { state: "checking" } | { state: "valid" } | { state: "invalid"; reason: string; again?: true };
 
 export async function checkProof(result: ResultJson, keys: DeviceKeys | null): Promise<Check> {
-  if (!keys) return { state: "invalid", reason: "Not checked: the key that signed the question isn't in this browser." };
+  if (!keys) return { state: "invalid", reason: "Not checked: the key that signed the question isn't in this browser.", again: true };
   try {
     const edition = await fetchEdition(result.edition ?? 0);
     if (typeof edition === "string") return { state: "invalid", reason: edition };
     return found(await checkAnswer(result, { verifyProof: await verifyProof("geofence"), ownKey: keys.publicKey, zones: edition.registry.zones }));
   } catch {
-    return { state: "invalid", reason: "Not checked: the verification key or the rules didn't load. Reload the page to try again." };
+    return { state: "invalid", reason: "Not checked: the verification key or the rules didn't load. Reload the page to try again.", again: true };
   }
+}
+
+// The same, once for each answer: it never changes. One that couldn't be checked is another time.
+const answers = new Map<string, Promise<Check>>();
+
+export function checkOnce(result: ResultJson, keys: DeviceKeys | null): Promise<Check> {
+  const about = `${result.queryId} ${keys?.publicKey}`;
+  let check = answers.get(about);
+  if (!check) {
+    check = checkProof(result, keys);
+    answers.set(about, check);
+    void check.then((c) => c.state === "invalid" && c.again && answers.delete(about));
+  }
+  return check;
 }
 
 const found = (verdict: Verdict): Check => (verdict.valid ? { state: "valid" } : { state: "invalid", reason: verdict.reason });

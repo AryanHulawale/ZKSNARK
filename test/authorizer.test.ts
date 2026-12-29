@@ -111,7 +111,7 @@ test("a verifier's key waits with its account until the authorizer approves it",
   const keys = await createDeviceKeys();
   assert.deepEqual(await server.submitKey("site-a-desk", keys.publicKey), { ok: true });
   const me = await server.verifierForToken(token);
-  assert.deepEqual(me, { verifierId: "site-a-desk", name: "Site A desk", organisation: "Site A", createdAt: T0, publicKey: keys.publicKey, keyAt: T0 });
+  assert.deepEqual(me, { verifierId: "site-a-desk", name: "Site A desk", organisation: "Site A", createdAt: T0, publicKey: keys.publicKey, keyAt: T0, closedAt: null });
   await office.publish();
   assert.deepEqual(await server.ask(await questionFrom({ verifierId: "site-a-desk", keys }, "AAAAAAAAAAAAAAAAAAAAAA", T0)), no("not-approved"));
   assert.deepEqual(await server.submitKey("nobody", keys.publicKey), no("unknown-verifier"));

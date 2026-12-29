@@ -2,9 +2,10 @@
 // rules this phone goes by.
 
 import { useId } from "react";
+import { keepingFor } from "#core/keeping.ts";
 import type { Credential } from "#core/registry.ts";
 import { Fingerprint } from "../shared/Fingerprint.tsx";
-import { across, day, dayClock, metres, plural, sizeText } from "../shared/format.ts";
+import { across, day, dayClock, lasting, metres, plural, sizeText } from "../shared/format.ts";
 import { Hint } from "../shared/Hint.tsx";
 import { EmptySeal, Seal } from "../shared/Seal.tsx";
 import { Card, Empty, Meter, Note } from "../shared/ui.tsx";
@@ -117,6 +118,7 @@ function Used({ organisation }: { organisation: Organisation }) {
 
 export function RulesCard({ rules, offer, onAccept }: { rules: Rules; offer: Offer | null; onAccept: (authorizer: string) => void }) {
   const { registry, authorizer } = rules;
+  const keeping = keepingFor(registry?.policy);
   return (
     <Card title="The rules in force">
       {offer && <OfferNote offer={offer} edition={registry?.version ?? null} onAccept={onAccept} />}
@@ -135,6 +137,14 @@ export function RulesCard({ rules, offer, onAccept }: { rules: Rules; offer: Off
       </div>
       {registry && authorizer && (
         <dl className="facts stacked">
+          {registry.about && (
+            <div>
+              <dt>Run by</dt>
+              <dd>
+                {registry.about.name}. Reach them at {registry.about.contact}.
+              </dd>
+            </div>
+          )}
           <div>
             <dt>
               Admin's key <Hint about="the admin's key">This phone keeps to this key until you accept another. The admin console shows the same one if it's right.</Hint>
@@ -160,6 +170,20 @@ export function RulesCard({ rules, offer, onAccept }: { rules: Rules; offer: Off
             <dd>
               An organisation's answers, put together, never place you in an area less than about {metres(2 * registry.policy.narrowestMetres)} across.
               {registry.policy.pooledMetres > 0 && ` Those of all organisations together, not less than about ${metres(2 * registry.policy.pooledMetres)}.`}
+            </dd>
+          </div>
+          <div>
+            <dt>How long things are kept</dt>
+            <dd>
+              Where you were for {lasting(keeping.phone)}, on this phone only. Who asked what and what came of it for {lasting(keeping.answers)}, on the server.
+            </dd>
+          </div>
+          <div>
+            <dt>After a time without a connection</dt>
+            <dd>
+              {registry.policy.acceptLate
+                ? `What this phone recorded in the last ${lasting(keeping.phone)} still counts. Answers from what came late also need a fresh fix.`
+                : "What this phone recorded in the last 45 minutes still counts, and nothing older."}
             </dd>
           </div>
           <div>

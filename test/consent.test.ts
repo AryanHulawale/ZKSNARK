@@ -132,7 +132,7 @@ test("a verifier's phone list shows exactly the phones that currently let it ask
   at(T0 + 30);
   await server.setConsent(await signConsent(leaves, "site-a-security", "revoke", T0 + 30));
   const { devices } = await server.phonesFor("site-a-security");
-  assert.deepEqual(devices, [{ deviceId: stays.deviceId, since: T0, used: 0, nextAt: null }]);
+  assert.deepEqual(devices, [{ deviceId: stays.deviceId, since: T0, used: 0, nextAt: null, invite: null }]);
   assert.ok(!devices.some((d) => d.deviceId === never.deviceId));
 });
 

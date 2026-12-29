@@ -1,0 +1,263 @@
+/* What to do, one after the other. */
+.dev-steps {
+  display: grid;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.dev-steps > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+  padding: 0 0 1.75rem 3rem;
+  counter-increment: step;
+}
+
+.dev-steps > li:last-child {
+  padding-bottom: 0;
+}
+
+.dev-steps > li::before {
+  content: counter(step);
+  position: absolute;
+  top: -0.15rem;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: var(--intaglio-wash);
+  color: var(--intaglio);
+  font-size: var(--step--1);
+  font-weight: 700;
+}
+
+.dev-steps > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 2rem;
+  bottom: 0.55rem;
+  left: 0.85rem;
+  width: 1px;
+  background: var(--rule);
+}
+
+.developers .dev-steps p,
+.developers .after-code {
+  max-width: 44rem;
+}
+
+.after-code {
+  margin-top: 0.8rem;
+}
+
+.answer-states > li {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: baseline;
+}
+
+.answer-states .badge {
+  justify-self: start;
+}
+
+.delivery > li {
+  display: flex;
+  gap: 0.9rem;
+}
+
+.delivery .icon {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--slate);
+}
+
+.commands td:first-child {
+  width: 8rem;
+}
+
+/* ---- the API reference ---- */
+
+.operations > li {
+  padding: 0;
+}
+
+.operations summary {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.7rem 1.25rem;
+  list-style: none;
+  cursor: pointer;
+}
+
+.operations summary::-webkit-details-marker {
+  display: none;
+}
+
+.operations summary:hover {
+  background: var(--sunken);
+}
+
+.operations summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.operations summary > .icon {
+  flex: none;
+  margin-left: auto;
+  color: var(--slate);
+  transition: transform 0.15s;
+}
+
+.operations details[open] > summary > .icon {
+  transform: rotate(180deg);
+}
+
+.operation-name {
+  min-width: 0;
+}
+
+.method {
+  flex: none;
+  width: 4.25rem;
+  padding: 0.15rem 0;
+  border-radius: 5px;
+  background: var(--intaglio-wash);
+  color: var(--intaglio);
+  font-size: var(--step--2);
+  font-weight: 700;
+  text-align: center;
+}
+
+.method.post {
+  background: var(--proved-wash);
+  color: var(--proved);
+}
+
+.method.put {
+  background: var(--waiting-wash);
+  color: var(--waiting);
+}
+
+.method.delete {
+  background: var(--danger-wash);
+  color: var(--danger);
+}
+
+.operation-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+  padding: 0.35rem 1.25rem 1.5rem 6.4rem;
+}
+
+.operations details:not(:has(.method)) .operation-body {
+  padding-left: 1.25rem;
+}
+
+.operation-body h3 {
+  margin-top: 0.6rem;
+}
+
+.operation-body :is(p, .api-prose li) {
+  max-width: 44rem;
+}
+
+.api-prose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+}
+
+.api-prose ul {
+  padding-left: 1.1rem;
+  list-style: disc;
+}
+
+.api-prose .code-text {
+  border: 1px solid var(--rule);
+  border-radius: var(--round);
+  background: var(--sunken);
+}
+
+.fields {
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--round);
+  list-style: none;
+}
+
+.fields > li {
+  padding: 0.55rem 0.9rem;
+}
+
+.fields > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.fields > li > code {
+  margin-right: 0.35rem;
+  font-weight: 650;
+}
+
+.field-type {
+  color: var(--slate);
+  font-size: var(--step--1);
+}
+
+.api-answers {
+  display: grid;
+  gap: 0.9rem;
+  padding: 0;
+  list-style: none;
+}
+
+.api-answers > li {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.api-answers > li > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+@media (max-width: 46rem) {
+  .dev-steps > li {
+    padding-left: 0;
+  }
+
+  .dev-steps > li::before {
+    position: static;
+  }
+
+  .dev-steps > li:not(:last-child)::after {
+    display: none;
+  }
+
+  .answer-states > li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+  }
+
+  .operations summary {
+    padding-inline: 1rem;
+  }
+
+  .operation-body,
+  .operations details:not(:has(.method)) .operation-body {
+    padding: 0.35rem 1rem 1.25rem;
+  }
+
+  .api-answers > li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+}

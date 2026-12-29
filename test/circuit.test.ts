@@ -141,6 +141,24 @@ test("inside a shape means on the inner side of every edge, not just in its circ
   await rejectedByCircuit(prove(input(0, false)));
 });
 
+test("a zone may be as large as a state, or a city's circle", async () => {
+  const state = shapeWith([[20.2, 72.7], [21.6, 74.5], [21.5, 79], [20.6, 80.9], [19, 80.3], [15.7, 73.6]].map(([lat, lon]) => ({ lat, lon })));
+  const city: Shape = { ...SITE, radiusMetres: 50_000 };
+  const spots = [
+    { ...encodePoint(20.93, 80.17), t: 1_766_300_100n, salt: 1n }, // 1.7 km south of the state's north-east edge
+    { ...encodePoint(20.96, 80.17), t: 1_766_300_110n, salt: 2n }, // 1.6 km north of it
+    sampleAt(35_300, 1_766_300_120n, 3n, 35_300), // 49.9 km from the middle of the city
+    sampleAt(35_500, 1_766_300_130n, 4n, 35_500), // 50.2 km
+  ];
+  const spotTree = buildTree(spots.map(hashLeaf), TREE_DEPTH);
+  for (const [area, inside, outside] of [[state, 0, 1], [city, 2, 3]] as const) {
+    const about = { ...claim, root: spotTree.root, area };
+    const { proof } = await prove(circuitInput(about, spots[inside], merkleProof(spotTree, inside)));
+    assert.equal(await verify(publicSignals(about), proof), true);
+    await rejectedByCircuit(prove(circuitInput(about, spots[outside], merkleProof(spotTree, outside))));
+  }
+});
+
 test("a shape may have eight corners, and each edge counts", async () => {
   const ring = Array.from({ length: 8 }, (_, i) => {
     const turn = (i * Math.PI) / 4 + Math.PI / 8;

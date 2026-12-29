@@ -6,7 +6,8 @@ import { useDemoOn, useRecording } from "../shared/recording.ts";
 import { Seal } from "../shared/Seal.tsx";
 import { useServer } from "../shared/server.ts";
 import { useParts } from "./parts.ts";
-import { offered, screenAt, type Part, type Screen } from "./screens.ts";
+import type { Part } from "./places.ts";
+import { offered, screenAt, type Screen } from "./screens.ts";
 import { setTheme, useTheme, type Theme } from "./theme.ts";
 
 const GROUPS = ["Apps", "Tools"] as const;
@@ -120,11 +121,16 @@ export function ThemeSwitch() {
   );
 }
 
-// On a narrow screen an app's parts are at the bottom, under the thumb.
-export function PartsBar({ path }: { path: string }) {
+const IN_THE_BAR = 5;
+
+// On a narrow screen an app's parts are at the bottom, under the thumb. If there are too many
+// of them, the last place opens the menu, which has them all.
+export function PartsBar({ path, onMore }: { path: string; onMore: () => void }) {
   const waiting = useParts();
-  const parts = screenAt(path)?.parts;
-  if (!waiting || !parts) return null;
+  const all = screenAt(path)?.parts;
+  if (!waiting || !all) return null;
+  const parts = all.length > IN_THE_BAR ? all.slice(0, IN_THE_BAR - 1) : all;
+  const rest = all.slice(parts.length);
   return (
     <nav className="parts-bar" aria-label="Parts of this app">
       {parts.map((p) => (
@@ -136,6 +142,14 @@ export function PartsBar({ path }: { path: string }) {
           {p.short ?? p.name}
         </Link>
       ))}
+      {rest.length > 0 && (
+        <button aria-haspopup="dialog" aria-current={rest.some((p) => p.to === path) || undefined} onClick={onMore}>
+          <span className="parts-bar-mark">
+            <Icon name="more" size={21} />
+          </span>
+          More
+        </button>
+      )}
     </nav>
   );
 }

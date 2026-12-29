@@ -23,7 +23,7 @@ async function counting(north = 30, others = 6) {
   const credential = { verifierId: DESK, name: "Desk", organisation: "Site A", purposes: [PURPOSE], publicKey: desk.publicKey, expiresAt: T0 + 1e6 };
   const registry = await signRegistry(authorizer, { version: 1, issuedAt: T0, policy: DEFAULT_POLICY, zones: [SITE], verifiers: [credential] });
   const proved: unknown[] = [];
-  const prove: Prove = async (input, circuit) => (proved.push(circuit), { proof: PROOF });
+  const prove: Prove = async (_input, circuit) => (proved.push(circuit), { proof: PROOF });
   const phone = new ProverDevice(await createDeviceKeys(), prove);
   const guard = new QueryGuard(phone.deviceId);
   await guard.learn(authorizer.publicKey, registry);

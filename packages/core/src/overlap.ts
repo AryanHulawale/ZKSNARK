@@ -18,7 +18,7 @@
 // phone is. The verifier could work out the same refusal itself, so a refusal tells it
 // nothing new.
 
-import { offsetMetres, placedAround, type Shape } from "./geo.ts";
+import { offsetMetres, placedAround, reachOn, type Shape } from "./geo.ts";
 
 // The answers one organisation has had about one zone.
 export type Told = { zone: Shape; yes: boolean; no: boolean };
@@ -26,9 +26,9 @@ export type Told = { zone: Shape; yes: boolean; no: boolean };
 const NOTHING = 1; // m²: a leftover smaller than this is rounding, not a place
 const LINES = 64; // measuring lines in each strip of the map
 
-// A zone on a flat map in metres: a circle, or the convex shape its corners make, with the
-// circle around it.
-type Area = { x: number; y: number; r: number; corners?: { x: number; y: number }[]; yes: boolean; no: boolean };
+// A zone on a flat map in metres: a circle, which reaches `rx` east and `ry` north of its
+// middle, or the convex shape its corners make, with the circle around it.
+type Area = { x: number; y: number; rx: number; ry: number; corners?: { x: number; y: number }[]; yes: boolean; no: boolean };
 // A piece of the map: the answers that agree with a phone being there, and its size.
 type Piece = { agrees: bigint; placed: boolean; asked: boolean; area: number };
 
@@ -73,22 +73,23 @@ export function closestPlacing(told: readonly Told[]): number {
 
 // A zone on the map centred on `origin`.
 function areaOn(origin: Shape, zone: Shape, answers: { yes: boolean; no: boolean } = { yes: false, no: false }): Area {
-  const area: Area = { ...offsetMetres(origin, zone), r: zone.radiusMetres, yes: answers.yes, no: answers.no };
+  const reach = reachOn(origin, zone);
+  const area: Area = { ...offsetMetres(origin, zone), rx: reach.x, ry: reach.y, yes: answers.yes, no: answers.no };
   if (zone.corners) area.corners = placedAround(origin, zone.corners);
   return area;
 }
 
 // Whether two areas could share anything, going by the circles around them.
-const touch = (a: Area, b: Area) => Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r;
+const touch = (a: Area, b: Area) => Math.hypot(a.x - b.x, a.y - b.y) < Math.max(a.rx, a.ry) + Math.max(b.rx, b.ry);
 
 // The heights where an area's outline starts, ends or has a corner.
-const levels = (d: Area) => (d.corners ? d.corners.map((c) => c.y) : [d.y - d.r, d.y + d.r]);
+const levels = (d: Area) => (d.corners ? d.corners.map((c) => c.y) : [d.y - d.ry, d.y + d.ry]);
 
 // Where the line at height y enters and leaves an area: once each, as none has a dent.
 function across(d: Area, y: number): [number, number] | undefined {
   if (!d.corners) {
-    const squared = d.r * d.r - (y - d.y) ** 2;
-    return squared > 0 ? [d.x - Math.sqrt(squared), d.x + Math.sqrt(squared)] : undefined;
+    const squared = 1 - ((y - d.y) / d.ry) ** 2;
+    return squared > 0 ? [d.x - d.rx * Math.sqrt(squared), d.x + d.rx * Math.sqrt(squared)] : undefined;
   }
   const crossed = d.corners.flatMap((p, i) => {
     const q = d.corners![(i + 1) % d.corners!.length];

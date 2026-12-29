@@ -6,7 +6,7 @@ import { Icon, type IconName } from "../shared/Icon.tsx";
 import { Badge, Card, PageHead, type Tone } from "../shared/ui.tsx";
 import { CLAIMS, type Claim } from "./claims.ts";
 import { between, needed, stuck } from "./measured.ts";
-import { last, momentFor, nights, nightsFor, pooling, poolingFor, real, refusalsFor, simulated, spoofing, useFor } from "./results.ts";
+import { last, momentFor, nights, pooling, poolingFor, real, refusalsFor, simulated, spoofing, useFor } from "./results.ts";
 import { long, percent } from "./scale.ts";
 import { Watch } from "./Watch.tsx";
 
@@ -61,7 +61,6 @@ function answers(): Answer[] {
 }
 
 export function Overview() {
-  const nightsHeld = nightsFor("queryguard").below === 0;
   return (
     <>
       <PageHead title="Attack lab">
@@ -91,13 +90,13 @@ export function Overview() {
             })}
           </ul>
         </Card>
-        <Limitations nightsHeld={nightsHeld} />
+        <Limitations />
       </div>
     </>
   );
 }
 
-function Limitations({ nightsHeld }: { nightsHeld: boolean }) {
+function Limitations() {
   return (
     <Card title="What these numbers don't show">
       <ul className="unshown">

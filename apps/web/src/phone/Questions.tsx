@@ -3,9 +3,8 @@
 
 import type { Shape } from "#core/geo.ts";
 import type { Ruling } from "#core/guard.ts";
-import type { Plan } from "#core/prover.ts";
 import { zoneOf, type RegisteredZone } from "#core/registry.ts";
-import { areaText, clock, distance, hourMinute, IGNORED, metres, momentsText, ratedText, REFUSED, sentence, sizeText, spanText } from "../shared/format.ts";
+import { areaText, distance, hourMinute, IGNORED, metres, momentsText, ratedText, REFUSED, sentence, sizeText, spanText } from "../shared/format.ts";
 import { Icon, type IconName } from "../shared/Icon.tsx";
 import { Badge, Card, Empty, type Tone } from "../shared/ui.tsx";
 import type { PhoneEngine, Question, Snapshot } from "./engine.ts";

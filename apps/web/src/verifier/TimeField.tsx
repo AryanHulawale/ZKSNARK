@@ -1,26 +1,10 @@
-// The time a question is about: the last few minutes, or times typed in.
+// Choosing the time a question is about (times.ts).
 
-import type { Window } from "#core/protocol.ts";
+import { lasting } from "../shared/format.ts";
 import { Segmented } from "../shared/Segmented.tsx";
+import { SPANS, type Times } from "./times.ts";
 
-const SPANS = [
-  ["5", "5 min"],
-  ["15", "15 min"],
-  ["60", "1 hour"],
-  ["custom", "Other"],
-] as const;
-
-export type Times = { span: (typeof SPANS)[number][0]; from: string; to: string };
-
-// The seconds it covers, or what's wrong with it.
-export function windowOf({ span, from, to }: Times, now: number): Window | string {
-  if (span !== "custom") return { tStart: now - Number(span) * 60 + 1, tEnd: now };
-  const [tStart, tEnd] = [from, to].map((typed) => Math.floor(new Date(typed).getTime() / 1000));
-  if (!Number.isFinite(tStart) || !Number.isFinite(tEnd)) return "Choose both a start and an end time.";
-  return tStart > tEnd ? "The start time is after the end time." : { tStart, tEnd };
-}
-
-export function TimeField({ times, onChange }: { times: Times; onChange: (times: Times) => void }) {
+export function TimeField({ times, back, onChange }: { times: Times; back?: number; onChange: (times: Times) => void }) {
   return (
     <div className="field">
       <span className="field-label">{times.span === "custom" ? "Between" : "In the last"}</span>
@@ -37,6 +21,7 @@ export function TimeField({ times, onChange }: { times: Times; onChange: (times:
           </label>
         </div>
       )}
+      {times.span === "custom" && back !== undefined && <p className="quiet small">Phones can answer for the last {lasting(back)}.</p>}
     </div>
   );
 }

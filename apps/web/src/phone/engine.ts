@@ -2,6 +2,8 @@
 // a reading every 10 s, a sealed batch every minute (rated by the integrity checks as it's
 // sealed), the signed inbox every few seconds, and answers, once QueryGuard has ruled on
 // the question, with a fresh fix sealed first when the assurance gate will want a step-up.
+// While the server can't be reached nothing is sealed, so that nothing gets old before it is
+// sent (see prover.ts), and all of it is sealed as soon as the server is back.
 // A scanned site code is sealed and sent at once, because it soon runs out.
 // Every few minutes it reads what the server's log says about it, and checks that.
 // Work runs one task at a time, so sealing and answering never interleave. (Only anonymous
@@ -10,22 +12,25 @@
 
 import { answerQuestion, type Receipt } from "#core/answering.ts";
 import { QueryGuard, type GuardState, type Ruling } from "#core/guard.ts";
-import { ProverDevice, type Plan, type ProverState } from "#core/prover.ts";
+import { ProverDevice, type Plan } from "#core/prover.ts";
 import type { Batch, SignedCommitment } from "#core/commitment.ts";
 import { assess, CHECKS, type Integrity } from "#core/integrity.ts";
+import { inviteFrom, takeUp, type Invite } from "#core/invite.ts";
+import { keepingFor, type Keeping } from "#core/keeping.ts";
 import { readOwnLog, type LogReading, type OwnLogJson, type Seen } from "#core/log.ts";
-import { hides, NO_PRIVACY, privatePlace, type Privacy, type Quiet } from "#core/privacy.ts";
+import { hides, NO_PRIVACY, privatePlace, recordsAt, type Privacy, type Quiet } from "#core/privacy.ts";
 import { queryFromJson, type PhoneResponse, type Query, type Span } from "#core/protocol.ts";
 import { scannedCode, SLOT_SECONDS, type Scanned } from "#core/siteCode.ts";
 import type { ConsentView, ErasedJson, InboxJson, PhoneDataJson, RegistryJson } from "#core/wire.ts";
 import { api, describe, get, type Reply } from "../shared/http.ts";
-import { clock, distance, plural, ratedText, reasonText, REFUSED, spanText } from "../shared/format.ts";
+import { distance, lasting, plural, ratedText, reasonText, REFUSED, spanText } from "../shared/format.ts";
 import { loadOrMakeKeys } from "../shared/keyring.ts";
 import { prove } from "../shared/proving.ts";
 import { needSecurePage, type Storage } from "../shared/storage.ts";
 import { DEFAULT_VIEW } from "../shared/tiles.ts";
 import { Gps } from "./gps.ts";
 import { Headcounts, type HeadcountItem } from "./headcounts.ts";
+import { History } from "./history.ts";
 import { keepsake } from "./keepsake.ts";
 import { Motion } from "./motion.ts";
 import { ownRequest } from "./ownRequest.ts";
@@ -36,7 +41,6 @@ const RECORD_EVERY_MS = 10_000;
 const SEAL_EVERY_MS = 60_000;
 const POLL_EVERY_MS = 4_000;
 const MOVE_EVERY_MS = 1_000; // how often a travelling simulated phone's position is shown
-const KEEP_SECONDS = 24 * 3600; // older batches are deleted from the phone
 const FRESH_FIX_SECONDS = 30;
 const LOOK_AGAIN_SECONDS = 15; // a phone lying still is asked again where it is once its last fix is older than this
 const WORST_ACCURACY_METRES = 150; // a vaguer GPS fix isn't recorded
@@ -94,7 +98,7 @@ export type QuestionStatus = "open" | "stepping-up" | "proving" | "sending" | "p
 // it, and what the gate will make of that; none if it can't prove it.
 export type Question = { query: Query; who: string; status: QuestionStatus; ruling: Ruling; plan?: Plan; keptBack?: boolean; note?: string };
 export type LogEntry = { at: number; text: string; seal?: string; sent?: unknown }; // `sent`: the message itself
-export type LastSeal = { root: string; tFrom: number; tTo: number; readings: number; integrity: Integrity };
+export type LastSeal = { root: string; tFrom: number; tTo: number; readings: number; integrity: Integrity; late?: boolean };
 export type HeldCode = { zoneId: string; at: number }; // a site code this phone can show it scanned
 
 export type Snapshot = {
@@ -103,8 +107,10 @@ export type Snapshot = {
   problem: string | null; // the connection or the clock; cleared when it's fixed
   notice: string | null; // something the person did that didn't work; they dismiss it
   scanned: string | null; // what came of the last site code
+  invited: Invite | null; // an invitation the owner hasn't said yes or no to
   deviceId: string | null;
   settings: Settings;
+  away: boolean; // the server can't be reached
   here: Point | null; // the simulated phone right now, which may be on its way somewhere
   fix: Fix | null;
   gpsProblem: string | null;
@@ -156,6 +162,7 @@ export type PhoneOptions = {
 
 export class PhoneEngine {
   readonly #keep: Storage;
+  readonly #history: History;
   readonly #own: boolean;
   readonly #been: PhoneOptions["been"];
   #snapshot: Snapshot = {
@@ -164,8 +171,10 @@ export class PhoneEngine {
     problem: null,
     notice: null,
     scanned: null,
+    invited: null,
     deviceId: null,
     settings: DEFAULT_SETTINGS,
+    away: false,
     here: null,
     fix: null,
     gpsProblem: null,
@@ -201,12 +210,14 @@ export class PhoneEngine {
   #offered: number | null | undefined = undefined; // the edition the server had when this phone last looked
   #serverConsents: ConsentView[] = []; // the owner's choices as the server has them
   readonly #refusedChoices = new Set<string>(); // verifiers whose permission the server wouldn't take
+  #takenUp: Record<string, string> = {}; // by verifier, the invitation to name in the next permission
   #headcounts: Headcounts | null = null;
   #member = { time: 0, refused: false }; // the last choice about headcounts the server was told
   #nextLog: { at: number; key: string | undefined } = { at: 0, key: undefined }; // when to read the server's log again
 
   constructor({ keep, own = false, settings, been }: PhoneOptions) {
     this.#keep = keep;
+    this.#history = new History(keep);
     this.#own = own;
     this.#been = been;
     this.#snapshot = { ...this.#snapshot, settings: { ...DEFAULT_SETTINGS, ...settings } };
@@ -252,7 +263,7 @@ export class PhoneEngine {
       this.#publicKey = keys.publicKey;
       const upgraded = await this.#upgrade();
       this.#queryGuard = new QueryGuard(keys.deviceId, await this.#keep.read<GuardState>("guard"));
-      this.#device = new ProverDevice(keys, prove, await this.#keep.read<ProverState>("state"));
+      this.#device = new ProverDevice(keys, prove, await this.#history.load());
       this.#headcounts = new Headcounts({
         phone: this.#device,
         guard: this.#queryGuard,
@@ -265,12 +276,14 @@ export class PhoneEngine {
       const privacy = (await this.#keep.read<Privacy>("privacy")) ?? NO_PRIVACY;
       this.#keepBack(privacy);
       const settings = { ...this.#snapshot.settings, ...(await this.#keep.read<Settings>("settings")) };
+      this.#takenUp = (await this.#keep.read<Record<string, string>>("taken-up")) ?? {};
       this.#trip = (await this.#keep.read<Trip>("trip")) ?? null; // a reload mid-trip carries on from where the phone got to
       this.#set({
         phase: "ready",
         deviceId: keys.deviceId,
         settings,
         privacy,
+        invited: (await this.#keep.read<Invite>("invited")) ?? null,
         here: this.#simulatedPosition(settings.simulated),
         log: (await this.#keep.read<LogEntry[]>("log")) ?? [],
         lastSeal: (await this.#keep.read<LastSeal>("lastSeal")) ?? null,
@@ -303,17 +316,17 @@ export class PhoneEngine {
     if ((await this.#keep.read<number>("format")) === FORMAT) return false;
     const guard = await this.#keep.read<GuardState>("guard");
     if (guard) await this.#keep.write("guard", { authorizer: guard.authorizer, consents: guard.consents, told: guard.told, handled: [] });
-    const before = (await this.#keep.read<ProverState>("state")) !== undefined;
+    const before = (await this.#keep.read("state")) !== undefined;
     await this.#keep.write("state", undefined);
     await this.#keep.write("lastSeal", undefined);
     await this.#keep.write("format", FORMAT);
     return before;
   }
 
-  // A camera app opens the link in a site's QR code here, with the code after the #. It is
-  // taken out of the address, so that a reload doesn't scan it again.
+  // A camera app opens the link in a site's QR code here, or an invitation, with the code after
+  // the #. It is taken out of the address, so that a reload doesn't scan it again.
   readonly #codeInAddress = () => {
-    if (!location.hash.startsWith("#site=")) return;
+    if (!/^#(site|invite)=/.test(location.hash)) return;
     const link = location.href;
     history.replaceState(null, "", location.pathname + location.search);
     void this.scan(link);
@@ -336,8 +349,17 @@ export class PhoneEngine {
   }
 
   #offline(error: unknown) {
-    const later = error instanceof ErasedError ? "" : " Readings are still recorded and sealed on this phone, and sent when it's back.";
-    this.#set({ problem: describe(error) + later });
+    if (error instanceof ErasedError) return this.#set({ problem: describe(error) });
+    const late = this.#guard.registry?.policy.acceptLate;
+    const later = late
+      ? `This phone goes on recording. Once the server is back it gets everything from the last ${lasting(this.#keeping.phone)}, and what is older than 45 minutes is marked as late.`
+      : "This phone goes on recording. Once the server is back, the last 45 minutes still count.";
+    this.#set({ problem: `${describe(error)} ${later}`, away: true });
+  }
+
+  // How long things are kept, by the rules this phone goes by.
+  get #keeping(): Keeping {
+    return keepingFor(this.#guard.registry?.policy);
   }
 
   // The server's clock, as far as this phone knows it.
@@ -346,13 +368,17 @@ export class PhoneEngine {
   }
 
   // The server's clock against this phone's. Measured again before every seal, because a
-  // batch sealed while the clock is off is marked so in its integrity counts.
-  async #measureClock(): Promise<void> {
+  // batch sealed while the clock is off is marked so in its integrity counts. False if the
+  // server can't be reached, and then the last measurement stands.
+  async #measureClock(): Promise<boolean> {
     try {
       const health = await api<{ time: number }>("GET", "/api/health");
-      if (health.status === 200) this.#set({ clockSkew: health.body.time - now() });
-    } catch {
-      // offline: keep the last measurement
+      if (health.status !== 200) throw new Error(`The server isn't working right now (HTTP ${health.status}).`);
+      this.#set({ clockSkew: health.body.time - now(), away: false });
+      return true;
+    } catch (error) {
+      this.#offline(error);
+      return false;
     }
   }
 
@@ -421,7 +447,8 @@ export class PhoneEngine {
   }
 
   get #paused(): boolean {
-    return now() < this.#snapshot.settings.pausedUntil;
+    const { settings, privacy } = this.#snapshot;
+    return now() < settings.pausedUntil || !recordsAt(privacy, now(), new Date().getTimezoneOffset());
   }
 
   async #record(): Promise<void> {
@@ -429,7 +456,7 @@ export class PhoneEngine {
     const fix = this.#currentFix();
     if (!fix || this.#paused) return;
     const t = now();
-    if (!this.#phone.fits(t)) await this.#phone.closeBatch({ clockOff: this.#clockOff() });
+    await this.#phone.makeRoom(t, { clockOff: this.#clockOff() });
     if (!this.#recordFix(fix, t)) return;
     await this.#saveState();
     // A phone can prove nothing until something is sealed, so the first reading doesn't wait.
@@ -447,12 +474,12 @@ export class PhoneEngine {
 
   async #seal(): Promise<void> {
     const phone = this.#phone;
+    if (phone.forgetBefore(now() - this.#keeping.phone) > 0) await this.#saveState();
+    if (!(await this.#measureClock())) return;
     if (phone.state.open.length > 0) {
-      await this.#measureClock();
       await phone.closeBatch({ clockOff: this.#clockOff() });
       await this.#saveState();
     }
-    if (phone.forgetBefore(now() - KEEP_SECONDS) > 0) await this.#saveState();
     try {
       await this.#sendSealed();
     } catch (error) {
@@ -467,13 +494,14 @@ export class PhoneEngine {
     await this.#register();
     for (const commitment of await phone.pendingCommitments()) {
       const { readings } = commitment.integrity;
-      const sent = await api<{ reason?: string; seq?: number }>("POST", "/api/commitments", { body: commitment });
+      const sent = await api<{ reason?: string; seq?: number; late?: boolean }>("POST", "/api/commitments", { body: commitment });
       if (sent.status === 200) {
-        phone.accepted(commitment.root, sent.body?.seq); // the server's number for it, to compare with questions
-        const lastSeal = { root: commitment.root, tFrom: commitment.tFrom, tTo: commitment.tTo, readings, integrity: commitment.integrity };
+        const { seq, late } = sent.body; // `seq`: the server's number for it, to compare with questions
+        phone.accepted(commitment.root, seq, late);
+        const lastSeal = { root: commitment.root, tFrom: commitment.tFrom, tTo: commitment.tTo, readings, integrity: commitment.integrity, late };
         this.#set({ lastSeal });
         await this.#keep.write("lastSeal", lastSeal);
-        await this.#log({ text: this.#sealedText(commitment), seal: commitment.root, sent: commitment });
+        await this.#log({ text: this.#sealedText(commitment, late), seal: commitment.root, sent: commitment });
       } else if (sent.status === 409 && sent.body?.reason === "unknown-device") {
         this.#registered = false; // the server has lost this phone (a fresh database, say)
         break;
@@ -487,8 +515,8 @@ export class PhoneEngine {
     }
   }
 
-  #sealedText(c: SignedCommitment): string {
-    const rated = ratedText(assess(c.integrity));
+  #sealedText(c: SignedCommitment, late = false): string {
+    const rated = ratedText(assess(c.integrity, late));
     const site = this.#codeSeals.get(c.root);
     if (site) return `Scanned the code at ${site} and sealed it with ${plural(c.integrity.readings, "reading")}, ${rated}. Sent: a seal like any other. It doesn't say that there's a code in it.`;
     return this.#stepUps.has(c.root)
@@ -501,6 +529,7 @@ export class PhoneEngine {
   async #poll(): Promise<void> {
     const phone = this.#phone;
     let inbox: Reply<InboxJson>;
+    if (this.#snapshot.away) await this.#seal(); // as soon as the server is back
     try {
       await this.#register();
       await this.#sendSealed();
@@ -602,11 +631,17 @@ export class PhoneEngine {
     if (version === this.#offered) return;
     const { authorizer, registry } = await get<RegistryJson>("/api/registry");
     const trusted = this.#guard.authorizer;
+    const [before, had] = [this.#guard.registry, this.#keeping];
     let offer: Offer | null = null;
     if (authorizer && registry) {
       const learned = await this.#guard.learn(authorizer, registry);
-      if (learned === "adopted") await this.#saveGuard();
-      else if (learned !== "unchanged") offer = { why: learned, authorizer, version: registry.version };
+      if (learned === "adopted") {
+        await this.#saveGuard();
+        if (before && (had.phone !== this.#keeping.phone || had.answers !== this.#keeping.answers)) {
+          const { phone, answers } = this.#keeping;
+          await this.#log({ text: `The admin changed how long things are kept: where you were for ${lasting(phone)}, on this phone only, and the answers you gave for ${lasting(answers)}, on the server.` });
+        }
+      } else if (learned !== "unchanged") offer = { why: learned, authorizer, version: registry.version };
     } else if (authorizer && trusted && authorizer !== trusted) {
       offer = { why: "other-authorizer", authorizer, version: null };
     }
@@ -622,13 +657,16 @@ export class PhoneEngine {
     for (const verifierId of new Set([...Object.keys(mine), ...this.#serverConsents.map((c) => c.verifierId)])) {
       const theirs = this.#serverConsents.find((c) => c.verifierId === verifierId);
       const granted = mine[verifierId]?.granted ?? false;
-      if (granted === (theirs?.granted ?? false) || this.#refusedChoices.has(verifierId)) continue;
-      const signed = await this.#phone.consent(verifierId, granted ? "grant" : "revoke", Math.max(now(), (theirs?.time ?? 0) + 1));
+      const invite = granted ? this.#takenUp[verifierId] : undefined;
+      if ((granted === (theirs?.granted ?? false) && !invite) || this.#refusedChoices.has(verifierId)) continue;
+      const signed = await this.#phone.consent(verifierId, granted ? "grant" : "revoke", Math.max(now(), (theirs?.time ?? 0) + 1), invite);
       const { status, body } = await api<{ reason?: string }>("POST", "/api/consents", { body: signed });
       const who = this.#nameOf(verifierId);
       if (status === 200) {
         this.#serverConsents = [...this.#serverConsents.filter((c) => c !== theirs), { verifierId, granted, time: signed.time }];
-        await this.#log({ text: granted ? `Let ${who} ask about this phone. Sent: a signed permission.` : `Stopped ${who} asking about this phone. Sent: a signed withdrawal.`, sent: signed });
+        await this.#nameNoMore(verifierId);
+        const permission = invite ? "a signed permission, which names the invitation" : "a signed permission";
+        await this.#log({ text: granted ? `Let ${who} ask about this phone. Sent: ${permission}.` : `Stopped ${who} asking about this phone. Sent: a signed withdrawal.`, sent: signed });
       } else if (status === 409) {
         this.#refusedChoices.add(verifierId); // asking again won't help until something changes
         this.#set({ notice: `The server didn't take your choice about ${who}: ${reasonText(body?.reason)}. Turn it off and on to try again.` });
@@ -636,6 +674,18 @@ export class PhoneEngine {
         throw new Error("The server couldn't be told who may ask.");
       }
     }
+  }
+
+  async #nameNoMore(verifierId: string): Promise<void> {
+    if (!(verifierId in this.#takenUp)) return;
+    const { [verifierId]: _named, ...rest } = this.#takenUp;
+    this.#takenUp = rest;
+    await this.#keep.write("taken-up", rest);
+  }
+
+  async #invite(invited: Invite | null): Promise<void> {
+    await this.#keep.write("invited", invited ?? undefined);
+    this.#set({ invited });
   }
 
   // The number this phone is counted by in headcounts, given to the server or taken back.
@@ -793,7 +843,7 @@ export class PhoneEngine {
   // Seal a site's code with a fix taken now, and send it before it runs out. What to tell
   // the owner comes back.
   async #takeCode(link: string): Promise<string> {
-    if (this.#paused) return "Recording is paused. Start it again, then scan the code.";
+    if (this.#paused) return "This phone isn't recording now. Start it again on the Privacy tab, then scan the code.";
     await this.#learnRules(this.#offered ?? null).catch(() => undefined);
     const scanned = await scannedCode(link, this.#guard.registry?.zones ?? [], now());
     if ("problem" in scanned) return SCAN_PROBLEMS[scanned.problem];
@@ -801,7 +851,7 @@ export class PhoneEngine {
     const phone = this.#phone;
     const fix = await this.#freshFix();
     const t = Math.max(now(), (phone.lastTime ?? 0) + 1);
-    if (!phone.fits(t)) await phone.closeBatch({ clockOff: this.#clockOff() });
+    await phone.makeRoom(t, { clockOff: this.#clockOff() });
     if (!fix || !this.#recordFix(fix, t)) return "This phone got no GPS fix, so the code wasn't used. Step outside or closer to a window, then scan again.";
     const sealed = await phone.closeBatch({ clockOff: this.#clockOff(), code });
     this.#codeSeals.set(sealed.root, zone.name);
@@ -822,7 +872,26 @@ export class PhoneEngine {
   decline = (question: Question) => this.#run(() => this.#answer(question.query.queryId, "decline", question.ruling));
   sealNow = () => this.#run(() => this.#seal());
 
-  scan = (link: string) => this.#run(async () => this.#set({ scanned: await this.#takeCode(link) }));
+  // A site's code, or an invitation, which waits for the owner's yes or no.
+  scan = (link: string) =>
+    this.#run(async () => {
+      const invited = inviteFrom(link);
+      if (invited) return this.#invite(invited);
+      this.#set({ scanned: await this.#takeCode(link) });
+    });
+
+  // Say yes to the invitation: let its verifier ask, and tell it that this phone was invited.
+  accept = async () => {
+    const { invited } = this.#snapshot;
+    if (!invited) return;
+    await this.#run(async () => {
+      this.#takenUp = { ...this.#takenUp, [invited.verifierId]: await takeUp(invited.code, this.#phone.deviceId) };
+      await this.#keep.write("taken-up", this.#takenUp);
+      await this.#invite(null);
+    });
+    await this.setConsent(invited.verifierId, true);
+  };
+  turnDown = () => this.#run(() => this.#invite(null));
 
   // ---- what the owner keeps to themselves ----
 
@@ -872,6 +941,7 @@ export class PhoneEngine {
       await this.#saveGuard();
       this.#refusedChoices.delete(verifierId);
       if (!allow) {
+        await this.#nameNoMore(verifierId);
         this.#set({
           questions: this.#snapshot.questions.map((q) =>
             q.status === "open" && q.query.verifierId === verifierId ? { ...q, status: "closed", note: "Closed when you stopped this verifier." } : q,
@@ -1015,7 +1085,7 @@ export class PhoneEngine {
   }
 
   async #saveState() {
-    await this.#keep.write("state", this.#phone.state);
+    await this.#history.save(this.#phone.state);
     this.#counts();
   }
 

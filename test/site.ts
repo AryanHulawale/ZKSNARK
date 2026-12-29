@@ -41,7 +41,7 @@ export async function registeredPhone(server: Server, keys?: DeviceKeys) {
 export async function sendBatch(server: Server, phone: ProverDevice) {
   const sealed = await phone.closeBatch();
   const outcome = await server.commit(sealed);
-  if (outcome.ok) phone.accepted(sealed.root, outcome.seq);
+  if (outcome.ok) phone.accepted(sealed.root, outcome.seq, outcome.late);
   else phone.rejected(sealed.root);
   return outcome;
 }

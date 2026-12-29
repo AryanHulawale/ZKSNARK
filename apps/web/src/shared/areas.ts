@@ -1,13 +1,12 @@
-// Areas on a Leaflet map: circles, and the shapes their corners make, with the registered
-// zones' names. Where two names would print over one another, only the larger zone's
+// Areas on a Leaflet map: circles, and the shapes their corners make, drawn where the
+// circuit has their edges, with the registered zones' names. Where two names would print over one another, only the larger zone's
 // shows, or the chosen one's; zooming in brings the other out.
 
 import * as L from "leaflet";
-import { areaOf, type Shape } from "#core/geo.ts";
+import { areaOf, edgeOf, type Shape } from "#core/geo.ts";
 
-export function drawArea(area: Shape, style: L.PathOptions): L.Circle | L.Polygon {
-  if (!area.corners) return L.circle([area.lat, area.lon], { ...style, radius: area.radiusMetres });
-  return L.polygon(area.corners.map((c): L.LatLngTuple => [c.lat, c.lon]), style);
+export function drawArea(area: Shape, style: L.PathOptions): L.Polygon {
+  return L.polygon(edgeOf(area).map((c): L.LatLngTuple => [c.lat, c.lon]), style);
 }
 
 export function boundsOf(areas: readonly Shape[]): L.LatLngBounds {
@@ -24,7 +23,7 @@ export function boundsOf(areas: readonly Shape[]): L.LatLngBounds {
 export const largestFirst = (a: Shape, b: Shape) => areaOf(b) - areaOf(a);
 
 // Each name sits on its zone's top edge, so that a zone inside a larger one keeps its own.
-export function nameZone(zone: L.Circle | L.Polygon, name: string, chosen = false): void {
+export function nameZone(zone: L.Polygon, name: string, chosen = false): void {
   zone.bindTooltip(name, { permanent: true, direction: "top", className: chosen ? "zone-label chosen" : "zone-label" });
   const box = zone.getBounds();
   zone.openTooltip([box.getNorth(), box.getCenter().lng]);

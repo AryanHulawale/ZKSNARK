@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { closestPlacing, narrowestAfter, type Told } from "../packages/core/src/overlap.ts";
-import { offsetMetres, shapeWith, type Circle, type Shape } from "../packages/core/src/geo.ts";
+import { encodePoint, isInside, offsetMetres, shapeWith, zoneFor, type Circle, type Shape } from "../packages/core/src/geo.ts";
 
 const SITE = { lat: 18.922, lon: 72.835 };
 const degree = offsetMetres(SITE, { lat: SITE.lat + 1, lon: SITE.lon + 1 });
@@ -125,6 +125,26 @@ test("a small zone inside a very large one is still measured precisely", () => {
 });
 
 // ---------------- shapes with corners ----------------
+
+test("a small zone cut by the edge of a very large circle is measured where the circuit cuts it", () => {
+  const city = { ...SITE, radiusMetres: 50_000 };
+  for (const turn of [0.8, 2.4, 4, 5.5]) {
+    const { kLat, kLon } = zoneFor(city);
+    const site = { lat: SITE.lat + (50_000 * Math.sin(turn)) / Number(kLat), lon: SITE.lon + (50_000 * Math.cos(turn)) / Number(kLon), radiusMetres: 150 };
+    let [all, inCity] = [0, 0];
+    for (let n = -150; n <= 150; n += 3) {
+      for (let e = -150; e <= 150; e += 3) {
+        const p = encodePoint(site.lat + n * NORTH, site.lon + e * EAST);
+        if (!isInside(p, zoneFor(site))) continue;
+        all += 1;
+        if (isInside(p, zoneFor(city))) inCity += 1;
+      }
+    }
+    const want = (Math.min(inCity, all - inCity) / all) * disc(150);
+    const got = narrowestAfter(site, [yes(city)]);
+    assert.ok(want > 0.4 * disc(150) && Math.abs(got / want - 1) < 0.03, `${got}, not ${want}`);
+  }
+});
 
 test("a shape counts with its own area, not that of the circle around it", () => {
   assertArea(narrowestAfter(box(0, 300, 0, 200), []), 60_000);

@@ -71,7 +71,8 @@ refused, so no question is wasted. Three strategies:
 - **Circles centred on the grid,** with any radius from 100 m up.
 - **Registered zones only:** a fixed list of 11,480 zones. There is one of 100 m radius at every grid
   crossing, one of 200 m at every second crossing, and so on up to 3.2 km. A real registry would hold a
-  few. This is a hard case, because every extra zone is another question to ask.
+  few, and can't hold more than 2,000. This is a hard case, because every extra zone is another question
+  to ask.
 - **QueryGuard:** the same list, and the overlap limit at its default of 100 m. That always leaves an area
   at least 199 m wide. Where several organisations ask, or one asks for many nights, the tables name the
   other limits too.

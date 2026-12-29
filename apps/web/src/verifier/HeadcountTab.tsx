@@ -16,7 +16,8 @@ import { Badge, Card, Empty, Meter, Note } from "../shared/ui.tsx";
 import { checkCount, type Check } from "./check.ts";
 import { PurposeField, useChoice, ZoneSelect } from "./fields.tsx";
 import { signedHeadcount } from "./signer.ts";
-import { TimeField, windowOf, type Times } from "./TimeField.tsx";
+import { TimeField } from "./TimeField.tsx";
+import { windowOf, type Times } from "./times.ts";
 import { ZoneMap } from "./ZoneMap.tsx";
 
 const OPEN_FOR = [

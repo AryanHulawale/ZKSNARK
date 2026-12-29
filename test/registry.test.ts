@@ -123,8 +123,8 @@ test("zones sit on the grid and are no smaller than the minimum, or the registry
   assert.match((await withZone({ lat: 18.9225 })) ?? "", /Site A.*grid/);
   assert.match((await withZone({ lon: 72.835001 })) ?? "", /Site A.*grid/);
   assert.match((await withZone({ radiusMetres: 99 })) ?? "", /Site A.*100 m/);
-  assert.equal(await withZone({ radiusMetres: 5000 }), undefined);
-  assert.match((await withZone({ radiusMetres: 5001 })) ?? "", /Site A.*5 km/);
+  assert.equal(await withZone({ radiusMetres: 50_000 }), undefined);
+  assert.match((await withZone({ radiusMetres: 50_001 })) ?? "", /Site A.*50 km.*shape/);
   assert.match((await withZone({ radiusMetres: 100.5 })) ?? "", /Site A.*whole/);
   assert.match((await withZone({ lat: 91 })) ?? "", /Site A.*coordinates/);
   assert.match((await withZone({ lon: Number.NaN })) ?? "", /Site A.*coordinates/);
@@ -138,7 +138,9 @@ test("a shape's corners sit on the grid, and it isn't smaller or thinner than a 
   assert.match(await withShape([...corners.slice(0, 3), [18.923, 72.8345]]), /Campus.*corner.*grid/);
   assert.match(await withShape([[18.92, 72.834], [18.92, 72.836], [18.922, 72.835]]), /Campus.*smaller/, "a triangle of 23,000 m²: a 100 m circle has 31,000");
   assert.match(await withShape([[18.92, 72.83], [18.92, 72.84], [18.921, 72.85]]), /Campus.*narrow/, "2 km long, 55 m at its widest");
-  assert.match(await withShape([[18.8, 72.8], [18.8, 72.9], [18.9, 72.85]]), /Campus.*5 km/);
+  assert.equal(await withShape([[18.8, 72.8], [18.8, 72.9], [18.9, 72.85]]), "");
+  assert.equal(await withShape([[8, 74], [8, 82], [22, 76]]), "", "a shape may be as large as a state");
+  assert.match(await withShape([[8, 69], [8, 92], [34, 78]]), /Campus.*1000 km/);
   // The numbers around the corners must be the ones everybody works out from them.
   for (const change of [{ radiusMetres: campus.radiusMetres + 1 }, { lat: campus.lat + 0.001 }, { corners: [...CAMPUS].reverse() }, { corners: CAMPUS.slice(0, 2) }, { corners: [] }]) {
     assert.match(await withShape(corners, change), /Campus.*shape/, JSON.stringify(change));

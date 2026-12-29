@@ -5,11 +5,13 @@
 import type { DeviceKeys } from "./device.ts";
 
 export type ConsentAction = "grant" | "revoke";
-export type Consent = { deviceId: string; verifierId: string; action: ConsentAction; time: number };
+// `invite` says which invitation a grant takes up, if any (invite.ts).
+export type Consent = { deviceId: string; verifierId: string; action: ConsentAction; time: number; invite?: string };
 export type SignedConsent = Consent & { signature: string };
 
 export function consentMessage(c: Consent): string {
-  return ["queryguard/consent/v1", c.deviceId, c.verifierId, c.action, c.time].join("\n");
+  const said = [c.deviceId, c.verifierId, c.action, c.time];
+  return (c.invite === undefined ? ["queryguard/consent/v1", ...said] : ["queryguard/consent/v2", ...said, c.invite]).join("\n");
 }
 
 export async function signConsent(
@@ -17,7 +19,8 @@ export async function signConsent(
   verifierId: string,
   action: ConsentAction,
   time: number,
+  invite?: string,
 ): Promise<SignedConsent> {
-  const consent: Consent = { deviceId: keys.deviceId, verifierId, action, time };
+  const consent: Consent = { deviceId: keys.deviceId, verifierId, action, time, ...(invite !== undefined && { invite }) };
   return { ...consent, signature: await keys.sign(consentMessage(consent)) };
 }

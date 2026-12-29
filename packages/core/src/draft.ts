@@ -3,46 +3,58 @@
 // counts.
 
 import { MAX_CORNERS, offsetMetres, placedAround, sameShape, shapeWith, type Circle, type Corner, type Shape } from "./geo.ts";
-import { DEFAULT_POLICY, sameName, snapToGrid, type Credential, type Policy, type RegisteredZone, type Registry } from "./registry.ts";
+import { DEFAULT_POLICY, fullPolicy, sameName, snapToGrid, type About, type Credential, type Policy, type RegisteredZone, type Registry } from "./registry.ts";
 
-export type Draft = Pick<Registry, "policy" | "zones" | "verifiers">;
+export type Draft = Pick<Registry, "policy" | "zones" | "verifiers" | "about">;
 
 // What the console starts from: the edition in force. A new authorizer has none, and
 // starts from the zones and limits of the one before. Not from its verifiers: approving a
-// key vouches for it, so each has to be approved again by the new one.
+// key vouches for it, so each has to be approved again by the new one. Nor from who runs
+// this, since that may well have changed.
 export function draftFrom(published: Registry | null, superseded: Registry | null): Draft {
-  if (published) return { policy: published.policy, zones: published.zones, verifiers: published.verifiers };
+  if (published) {
+    const { policy, zones, verifiers, about } = published;
+    return { policy, zones, verifiers, ...(about && { about }) };
+  }
   return { policy: superseded?.policy ?? DEFAULT_POLICY, zones: superseded?.zones ?? [], verifiers: [] };
 }
 
 // The draft as the edition after number `last`, ready to sign, naming the key of the
 // server's log.
 export function nextEdition(draft: Draft, last: number, now: number, logKey?: string): Registry {
-  return { version: last + 1, issuedAt: now, policy: draft.policy, zones: draft.zones, verifiers: draft.verifiers, ...(logKey && { logKey }) };
+  const { policy, zones, verifiers, about } = draft;
+  return { version: last + 1, issuedAt: now, policy, zones, verifiers, ...(logKey && { logKey }), ...(about && { about }) };
+}
+
+// The closest placing can't be wider than the smallest zone, nor the one for everybody
+// together wider than the one for each, so lowering one lowers those below it.
+export function within<P extends Policy>(p: P): P {
+  const narrowestMetres = Math.min(p.narrowestMetres, p.minRadiusMetres);
+  return { ...p, narrowestMetres, pooledMetres: Math.min(p.pooledMetres, narrowestMetres) };
 }
 
 type Kind = "added" | "changed" | "removed";
 export type Change =
   | { what: "zone"; kind: Kind; item: RegisteredZone }
   | { what: "verifier"; kind: Kind; item: Credential }
-  | { what: "policy"; field: keyof Policy; from: Policy[keyof Policy]; to: Policy[keyof Policy] };
+  | { what: "policy"; field: keyof Policy; from: PolicyValue; to: PolicyValue }
+  | { what: "about"; from: About | undefined; to: About | undefined };
+export type PolicyValue = Required<Policy>[keyof Policy];
 
-const POLICY_FIELDS = ["gridStep", "minRadiusMetres", "budget", "narrowestMetres", "pooledMetres", "refusals"] as const;
+const POLICY_FIELDS = ["gridStep", "minRadiusMetres", "budget", "narrowestMetres", "pooledMetres", "refusals", "keepDays", "phoneDays", "acceptLate"] as const;
+const aboutText = (a: About | undefined) => JSON.stringify(a ? [a.name, a.contact, a.notice ?? null] : null);
 const zoneText = (z: RegisteredZone) => JSON.stringify([z.name, z.lat, z.lon, z.radiusMetres, z.corners?.map((c) => [c.lat, c.lon]), z.siteKey]);
 const credentialText = (v: Credential) => JSON.stringify([v.name, v.organisation, v.purposes, v.publicKey, v.expiresAt]);
 export const sameCredential = (a: Credential, b: Credential | undefined) => b !== undefined && credentialText(a) === credentialText(b);
 
 // Everything publishing the draft would change, for the authorizer to read first.
 export function changesBetween(before: Draft, after: Draft): Change[] {
+  const [old, now] = [fullPolicy(before.policy), fullPolicy(after.policy)]; // saying what a setting means anyway changes nothing
   return [
     ...listed(before.zones, after.zones, (z) => z.zoneId, zoneText).map((c) => ({ what: "zone" as const, ...c })),
     ...listed(before.verifiers, after.verifiers, (v) => v.verifierId, credentialText).map((c) => ({ what: "verifier" as const, ...c })),
-    ...POLICY_FIELDS.filter((field) => before.policy[field] !== after.policy[field]).map((field) => ({
-      what: "policy" as const,
-      field,
-      from: before.policy[field],
-      to: after.policy[field],
-    })),
+    ...POLICY_FIELDS.filter((field) => old[field] !== now[field]).map((field) => ({ what: "policy" as const, field, from: old[field], to: now[field] })),
+    ...(aboutText(before.about) === aboutText(after.about) ? [] : [{ what: "about" as const, from: before.about, to: after.about }]),
   ];
 }
 
@@ -53,6 +65,24 @@ function listed<T>(before: T[], after: T[], id: (item: T) => string, text: (item
     ...after.filter((item) => old.get(id(item)) !== text(item)).map((item) => ({ kind: old.has(id(item)) ? ("changed" as const) : ("added" as const), item })),
     ...before.filter((item) => !kept.has(id(item))).map((item) => ({ kind: "removed" as const, item })),
   ];
+}
+
+// The changes made to one edition, made to a later one instead.
+export function movedOnto(draft: Draft, from: Draft, onto: Draft): Draft {
+  let { policy, zones, verifiers, about } = onto;
+  for (const change of changesBetween(from, draft)) {
+    if (change.what === "zone") zones = placed(zones, change, (z) => z.zoneId);
+    else if (change.what === "verifier") verifiers = placed(verifiers, change, (v) => v.verifierId);
+    else if (change.what === "policy") policy = { ...policy, [change.field]: change.to };
+    else about = change.to;
+  }
+  return { policy, zones, verifiers, ...(about && { about }) };
+}
+
+function placed<T>(items: T[], { kind, item }: { kind: Kind; item: T }, id: (item: T) => string): T[] {
+  const same = (other: T) => id(other) === id(item);
+  if (kind === "removed") return items.filter((other) => !same(other));
+  return items.some(same) ? items.map((other) => (same(other) ? item : other)) : [...items, item];
 }
 
 // An id for something new, from its name: "Gateway of India" -> "gateway-of-india". A name

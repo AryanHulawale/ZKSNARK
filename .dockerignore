@@ -1,0 +1,15 @@
+# What the image is built without: data, keys, secrets, and what it makes for itself.
+.git
+.github
+**/.env*
+**/node_modules
+node_modules
+data
+circuits/build
+apps/web/dist
+.vercel
+**/__pycache__
+**/.pytest_cache
+sim/figures
+test
+*.log

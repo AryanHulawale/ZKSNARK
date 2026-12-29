@@ -3,7 +3,7 @@
 
 import type { ComponentType } from "react";
 import { useOpenParts } from "../shell/parts.ts";
-import { LAB_PARTS } from "../shell/screens.ts";
+import { LAB_PARTS } from "../shell/places.ts";
 import { usePart } from "../shell/usePart.ts";
 import { Attacks } from "./Attacks.tsx";
 import { EverydayUse } from "./EverydayUse.tsx";

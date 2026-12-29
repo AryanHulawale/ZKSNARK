@@ -11,15 +11,15 @@ import { Copyable } from "../shared/Copyable.tsx";
 import { Confirm, Dialog } from "../shared/Dialog.tsx";
 import { Fingerprint } from "../shared/Fingerprint.tsx";
 import { day } from "../shared/format.ts";
-import { describe } from "../shared/http.ts";
+import { describe, httpProblem } from "../shared/http.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { serverNow } from "../shared/time.ts";
+import { say } from "../shared/toast.tsx";
 import { Badge, Card, Empty, Note, PageHead } from "../shared/ui.tsx";
 import { adminApi } from "./authorizer.ts";
 import { standsAs, type Stands } from "./standing.ts";
 
 const APPROVE_DAYS = 180;
-const USUAL_PURPOSE = "Attendance"; // until the admin types another
 
 // Approvals run to the end of a day, by this computer's calendar.
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -30,13 +30,14 @@ const dateValue = (t: number) => {
 const endOfDay = (date: string) => Math.floor(new Date(`${date}T23:59:59`).getTime() / 1000);
 
 type Token = { name: string; token: string };
-type Open = { what: "add" } | { what: "approve" | "renew"; account: AccountJson } | ({ what: "token" } & Token);
+type Open = { what: "add" } | { what: "approve" | "renew" | "close"; account: AccountJson } | ({ what: "token" } & Token);
 
 export function Verifiers(props: {
   keys: DeviceKeys;
   accounts: AccountJson[];
   credentials: Credential[];
   published: Credential[];
+  purposes: readonly string[]; // to start a new verifier's with
   onChange: (verifiers: Credential[]) => void;
   onAccountsChanged: () => Promise<void>;
 }) {
@@ -55,6 +56,16 @@ export function Verifiers(props: {
     if (!reply.body?.token) throw new Error(reply.body?.message ?? `The server answered with HTTP ${reply.status}.`);
     setOpen({ what: "token", name, token: reply.body.token });
     await onAccountsChanged();
+  }
+
+  // Close an account, and take its approval out of the next edition.
+  async function closeAccount({ verifierId, name }: AccountJson): Promise<void> {
+    const reply = await adminApi<{ message?: string }>(keys, "POST", `/api/admin/verifiers/${verifierId}/close`, {});
+    if (reply.status !== 200) throw new Error(reply.body?.message ?? httpProblem(reply.status));
+    if (credentials.some((c) => c.verifierId === verifierId)) stop(verifierId);
+    await onAccountsChanged();
+    close();
+    say(`${name} is closed`);
   }
 
   return (
@@ -112,20 +123,25 @@ export function Verifiers(props: {
                         {c && stands !== "new-key" && <span className="sub">For {c.purposes.join(", ")}</span>}
                       </td>
                       <td className="verifier-actions">
-                        {(a.publicKey || c) && stands !== "stopping" && (
+                        {(a.publicKey || c) && stands !== "stopping" && stands !== "closed" && (
                           <button className={asks ? "button compact" : "button secondary compact"} onClick={() => setOpen({ what: "approve", account: a })}>
                             {asks ? "Approve" : "Edit"}
                           </button>
                         )}
-                        {stands === "stopping" && a.publicKey && (
+                        {stands === "stopping" && a.publicKey && a.closedAt === null && (
                           <button className="button secondary compact" onClick={() => onChange([...credentials, published.find((v) => v.verifierId === a.verifierId)!])}>
                             <Icon name="undo" size={16} />
                             Undo
                           </button>
                         )}
                         <button className="button quiet compact" onClick={() => setOpen({ what: "renew", account: a })}>
-                          New token
+                          {a.closedAt === null ? "New token" : "Open again"}
                         </button>
+                        {a.closedAt === null && (
+                          <button className="button quiet compact" onClick={() => setOpen({ what: "close", account: a })}>
+                            Close
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -141,6 +157,7 @@ export function Verifiers(props: {
         <Approve
           account={open.account}
           earlier={credentials.find((c) => c.verifierId === open.account.verifierId)}
+          usual={props.purposes}
           onApprove={(purposes, until) => {
             approve(open.account, purposes, until);
             close();
@@ -152,7 +169,21 @@ export function Verifiers(props: {
           onClose={close}
         />
       )}
-      {open?.what === "renew" && <Renew account={open.account} onYes={() => forToken(open.account.name, `/api/admin/verifiers/${open.account.verifierId}/token`, {})} onNo={close} />}
+      {open?.what === "renew" && (
+        <Sure
+          title={open.account.closedAt === null ? `Give ${open.account.name} a new token?` : `Open ${open.account.name} again?`}
+          yes="Make a new token"
+          onYes={() => forToken(open.account.name, `/api/admin/verifiers/${open.account.verifierId}/token`, {})}
+          onNo={close}
+        >
+          {open.account.closedAt === null ? "The one it has now stops working at once. Its key stays approved." : "It gets a new token to sign in with. Its key needs your approval again."}
+        </Sure>
+      )}
+      {open?.what === "close" && (
+        <Sure title={`Close ${open.account.name}?`} yes="Close the account" danger onYes={() => closeAccount(open.account)} onNo={close}>
+          Nobody can sign in to it any more, from now on. What it asked, and the answers, are kept. Publish the rules afterwards, so that phones hear of it too.
+        </Sure>
+      )}
       {open?.what === "token" && <ShowToken name={open.name} token={open.token} onClose={close} />}
     </main>
   );
@@ -160,6 +191,8 @@ export function Verifiers(props: {
 
 function StandsBadge({ stands, until }: { stands: Stands; until?: number }) {
   switch (stands) {
+    case "closed":
+      return <Badge>Closed</Badge>;
     case "no-key":
       return <Badge>No key yet</Badge>;
     case "waiting":
@@ -194,9 +227,9 @@ function StandsBadge({ stands, until }: { stands: Stands; until?: number }) {
 }
 
 // Approve a key, or change what an approved one may ask for and until when.
-function Approve(props: { account: AccountJson; earlier?: Credential; onApprove: (purposes: string[], until: number) => void; onStop: () => void; onClose: () => void }) {
-  const { account, earlier, onApprove, onStop, onClose } = props;
-  const [purposes, setPurposes] = useState((earlier?.purposes ?? [USUAL_PURPOSE]).join(", "));
+function Approve(props: { account: AccountJson; earlier?: Credential; usual: readonly string[]; onApprove: (purposes: string[], until: number) => void; onStop: () => void; onClose: () => void }) {
+  const { account, earlier, usual, onApprove, onStop, onClose } = props;
+  const [purposes, setPurposes] = useState((earlier?.purposes ?? usual).join(", "));
   const [until, setUntil] = useState(dateValue(earlier?.expiresAt ?? serverNow() + APPROVE_DAYS * 86_400));
   const form = useId();
   const newKey = earlier?.publicKey !== account.publicKey;
@@ -322,7 +355,9 @@ function AddAccount(props: {
   );
 }
 
-function Renew({ account, onYes, onNo }: { account: AccountJson; onYes: () => Promise<void>; onNo: () => void }) {
+// A yes or a no, and then a request that can fail.
+function Sure(props: { title: string; yes: string; danger?: boolean; onYes: () => Promise<void>; onNo: () => void; children: string }) {
+  const { title, yes: label, danger, onYes, onNo, children } = props;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -338,8 +373,8 @@ function Renew({ account, onYes, onNo }: { account: AccountJson; onYes: () => Pr
   }
 
   return (
-    <Confirm title={`Give ${account.name} a new token?`} yes="Make a new token" busy={busy} onYes={() => void yes()} onNo={onNo}>
-      <p>The one it has now stops working at once. Its key stays approved.</p>
+    <Confirm title={title} yes={label} danger={danger} busy={busy} onYes={() => void yes()} onNo={onNo}>
+      <p>{children}</p>
       {error && (
         <p className="error" role="alert">
           {error}

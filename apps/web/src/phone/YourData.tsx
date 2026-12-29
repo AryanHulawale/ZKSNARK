@@ -1,21 +1,20 @@
 // Everything there is about this phone, to save or to delete, here and on the server.
 
 import { useState } from "react";
-import { KEEP_SECONDS } from "#core/keeping.ts";
+import { keepingFor } from "#core/keeping.ts";
 import type { ErasedJson } from "#core/wire.ts";
 import { Dialog } from "../shared/Dialog.tsx";
-import { day, plural } from "../shared/format.ts";
+import { day, lasting, plural } from "../shared/format.ts";
 import { saveFile } from "../shared/files.ts";
 import { describe } from "../shared/http.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { Card, Gate, Note } from "../shared/ui.tsx";
 import type { PhoneEngine, Snapshot } from "./engine.ts";
 
-const SEAL_DAYS = KEEP_SECONDS.batches / (24 * 3600);
-
 export function YourData({ s, engine }: { s: Snapshot; engine: PhoneEngine }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const { phone, batches, answers } = keepingFor(s.rules.registry?.policy);
 
   async function save() {
     const { file, whole } = await engine.keepsake();
@@ -26,8 +25,8 @@ export function YourData({ s, engine }: { s: Snapshot; engine: PhoneEngine }) {
   return (
     <Card title="Your data">
       <p>
-        Where you were is only in this browser, and only for the last 24 hours. The server keeps the seals for {SEAL_DAYS} days, and who asked what and what
-        came of it for a year.
+        Where you were is only in this browser, and only for the last {lasting(phone)}. The server keeps the seals for {lasting(batches)}, and who asked what
+        and what came of it for {lasting(answers)}.
       </p>
       <div className="actions">
         <button className="button secondary" onClick={() => void save()}>
@@ -45,12 +44,12 @@ export function YourData({ s, engine }: { s: Snapshot; engine: PhoneEngine }) {
       <p className="small quiet">
         This phone's id <span className="id">{s.deviceId}</span>
       </p>
-      {asking && <Forget engine={engine} onKeep={() => setAsking(false)} />}
+      {asking && <Forget engine={engine} answers={lasting(answers)} onKeep={() => setAsking(false)} />}
     </Card>
   );
 }
 
-function Forget({ engine, onKeep }: { engine: PhoneEngine; onKeep: () => void }) {
+function Forget({ engine, answers, onKeep }: { engine: PhoneEngine; answers: string; onKeep: () => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -84,7 +83,7 @@ function Forget({ engine, onKeep }: { engine: PhoneEngine; onKeep: () => void })
       <ul className="forget">
         <li>In this browser that deletes its keys, where it was, and what each organisation was told.</li>
         <li>On the server it deletes whom you let ask, and the seals of its batches.</li>
-        <li>The answers it gave stay with those who asked, for a year.</li>
+        <li>The answers it gave stay with those who asked, for {answers}.</li>
       </ul>
       <p>It then starts again as a new phone. Nobody may ask that one until you allow it, and its limits start afresh.</p>
       {problem && (

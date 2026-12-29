@@ -117,6 +117,16 @@
   margin: 0.25rem 0 1.25rem;
 }
 
+.account-copy {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+}
+
+.account-copy .actions {
+  margin-top: 0.7rem;
+}
+
 .your-key {
   display: inline-block;
   margin: 0.8rem 0 0;
@@ -255,23 +265,334 @@
   vertical-align: middle;
 }
 
-.sheet input {
-  width: 100%;
-  min-width: 8rem;
-  max-width: 14rem;
-}
-
 .sheet .badge + .sub {
   margin-top: 0.2rem;
+}
+
+.sheet-sum .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-left: auto;
+}
+
+/* What the phone showed, beside a mark set by hand. */
+.sheet .was {
+  display: block;
+  margin-top: 0.5rem;
 }
 
 .which-sheet {
   max-width: 15rem;
 }
 
+.row-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ---- people ---- */
+
+.list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding: 0.25rem 1.25rem 1rem;
+}
+
+.list-tools > .segmented {
+  flex: 1;
+}
+
+.list-tools + .table-scroll {
+  border-top: 1px solid var(--rule);
+}
+
+.list-tools + .table-scroll .table th:first-child {
+  border-top-left-radius: 0;
+}
+
+.people-table td {
+  vertical-align: middle;
+}
+
+.people-table .badge + .sub {
+  margin-top: 0.2rem;
+}
+
+.rows.strangers > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.invite {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+  margin-top: 0.5rem;
+}
+
+.invite .qr {
+  border-radius: var(--round);
+}
+
+.invite .copyable {
+  margin: 0;
+}
+
+.invite .stack {
+  gap: 0.8rem;
+}
+
+.invite + .note {
+  margin: 1.1rem 0 0;
+}
+
+/* ---- the schedule ---- */
+
+.week-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.9rem 1.25rem 0.8rem;
+}
+
+.week-head h2 {
+  margin-inline: 0.1rem;
+}
+
+.week-head > .actions {
+  margin-left: auto;
+}
+
+.week-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-top: 1px solid var(--rule);
+}
+
+.week-day {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 0.05rem;
+  padding: 0.65rem 0.25rem 0.7rem;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.week-day + .week-day {
+  border-left: 1px solid var(--rule);
+}
+
+.week-day:first-child {
+  border-bottom-left-radius: calc(var(--round-card) - 1px);
+}
+
+.week-day:last-child {
+  border-bottom-right-radius: calc(var(--round-card) - 1px);
+}
+
+.week-day:hover {
+  background: var(--sunken);
+}
+
+.week-day:focus-visible {
+  outline-offset: -2px;
+}
+
+.week-day strong {
+  display: grid;
+  place-items: center;
+  min-width: 2rem;
+  height: 2rem;
+  font-size: var(--step-1);
+}
+
+.week-day.today strong {
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--intaglio);
+  color: var(--intaglio);
+}
+
+.week-day[aria-pressed="true"] {
+  background: var(--intaglio-wash);
+}
+
+.week-day[aria-pressed="true"] strong {
+  color: var(--intaglio);
+}
+
+.week-day .waiting-count {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+}
+
+.schedule {
+  display: grid;
+  grid-template-columns: minmax(19rem, 25rem) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.schedule > :only-child {
+  grid-column: 1 / -1;
+}
+
+.day-sheet {
+  min-width: 0;
+  scroll-margin-top: 4.5rem;
+}
+
+.day-rounds .list-tools + .rows {
+  border-top: 1px solid var(--rule);
+}
+
+.rows.round-list {
+  max-height: 34rem;
+  overflow-y: auto;
+}
+
+.rows.round-list > li {
+  padding: 0;
+}
+
+.round-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.9rem;
+  align-items: center;
+  width: 100%;
+  padding: 0.65rem 1.25rem;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.round-row strong,
+.round-row .sub {
+  overflow-wrap: anywhere;
+}
+
+.round-row:hover {
+  background: var(--sunken);
+}
+
+.round-row[aria-pressed="true"] {
+  background: var(--intaglio-wash);
+}
+
+.round-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.plan-when {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.plan-when input {
+  width: 100%;
+  padding-inline: 0.55rem 0.4rem;
+}
+
+.plan-when > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.day-picks {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin-top: 0.7rem;
+}
+
+.day-picks label {
+  display: grid;
+  place-items: center;
+  min-height: 2.2rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--round);
+  font-size: var(--step--1);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.day-picks label:hover {
+  border-color: var(--slate);
+}
+
+.day-picks label.chosen {
+  border-color: var(--intaglio);
+  background: var(--intaglio-wash);
+  color: var(--intaglio);
+}
+
+.day-picks label:has(:focus-visible) {
+  outline: 2px solid var(--intaglio);
+  outline-offset: 2px;
+}
+
+.day-picks input {
+  position: absolute;
+  opacity: 0;
+}
+
+.field > .plan-until {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-top: 0.7rem;
+}
+
+.plan-form .slider,
+.plan-form .field > .segmented + p {
+  margin-top: 0.55rem;
+}
+
+.date-order {
+  margin-bottom: 1rem;
+}
+
+/* ---- reports ---- */
+
+.report-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.9rem;
+  padding: 1rem 1.25rem;
+}
+
+.report-choice .actions {
+  margin-left: auto;
+}
+
+.report :is(th, td).numbers {
+  text-align: right;
+}
+
+.report td {
+  vertical-align: middle;
+}
+
 @media (max-width: 68rem) {
-  .work {
+  .work,
+  .schedule {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rows.round-list {
+    max-height: 22rem;
   }
 
   .zone-map {
@@ -284,7 +605,48 @@
     padding: 1rem;
   }
 
-  .sheet-sum {
+  .sheet-sum,
+  .list-tools,
+  .week-head,
+  .round-row {
     padding-inline: 1rem;
   }
+
+  .week-head > .actions,
+  .report-choice .actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .week-day .sub {
+    font-size: var(--step--2);
+  }
+
+  .week-day .waiting-count {
+    top: 1.6rem; /* on the date's edge, clear of the day's name */
+    right: 0.05rem;
+  }
+
+  .invite {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .invite .qr {
+    max-width: 15rem;
+    margin-inline: auto;
+  }
+}
+
+/* ---- connect ---- */
+
+.hook-form {
+  max-width: 36rem;
+}
+
+.hook-form > .error {
+  margin-bottom: 0.8rem;
+}
+
+.hook-about {
+  margin-top: 1rem;
 }

@@ -14,8 +14,8 @@ export function CrowdMap(props: {
   zones: RegisteredZone[]; // the largest first
   dots: Dot[];
   chosen: string;
-  asked: Shape[]; // the small circles the college has asked about
-  known: Shape | null; // the zone its answers were for
+  asked: Shape[]; // the small circles that were asked about
+  known: Shape | null; // the zone the answers were for
   onChoose: (name: string) => void;
 }) {
   const { zones, dots, chosen, asked, known, onChoose } = props;
@@ -66,5 +66,5 @@ export function CrowdMap(props: {
     }
   }, [dots.map((d) => `${d.name} ${d.lat} ${d.lon} ${d.look}`).join(), chosen]);
 
-  return <div className="map crowd-map" ref={box} aria-label="Map of the demo's hall, campus and ten people" />;
+  return <div className="map crowd-map" ref={box} aria-label={`Map of ${zones.map((z) => z.name).join(" and ")}, with ${dots.length} people`} />;
 }

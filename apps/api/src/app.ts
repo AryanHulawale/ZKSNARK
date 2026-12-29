@@ -7,17 +7,22 @@
 //   404  no such route, file or question (another verifier's question is "no such question")
 //   409  a protocol rule rejected the request; the body says which one
 //   410  this phone was erased, and can't register with the same key again
+//   429  this sender asks too often; Retry-After says how many seconds to wait
+//
+// Every answer carries an id (x-request-id) that the server's log has too. The log says
+// which route was asked and how it went, never by whom: no phone's id, address or token.
 //
 // Phone routes need no account: every phone request is signed by the phone's key, except the
 // two that would say who is counted in an anonymous headcount. Nor does publishing a
 // registry: the authorizer's signature on it is what counts. The admin routes take a request
 // signed by the authorizer's key.
 
-import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyError } from "fastify";
 import fastifyStatic from "@fastify/static";
-import { resultToJson, type Outcome, type Reason, type Refusal, type Server, type SignedRequest, type Verifier } from "../../../packages/core/src/server.ts";
+import { resultToJson, type Outcome, type Refusal, type Server, type SignedRequest, type Verifier } from "../../../packages/core/src/server.ts";
 import type { LogJson, OwnLogJson } from "../../../packages/core/src/log.ts";
 import { MAX_PARTS, queryFromJson, queryToJson, questionId, REFUSALS, SIDES, type PhoneResponse } from "../../../packages/core/src/protocol.ts";
 import type { SignedCommitment } from "../../../packages/core/src/commitment.ts";
@@ -27,10 +32,15 @@ import { MAX_CORNERS } from "../../../packages/core/src/geo.ts";
 import { CIRCUITS } from "../../../packages/core/src/circuit.ts";
 import { BUILD_DIR } from "../../../packages/core/src/zk.ts";
 import { TREE_DEPTH } from "../../../packages/core/src/params.ts";
-import { MAX_PURPOSES, SLUG, type SignedRegistry } from "../../../packages/core/src/registry.ts";
+import { ABOUT_LENGTH, MAX_PURPOSES, MAX_VERIFIERS, MAX_ZONES, SLUG, type SignedRegistry } from "../../../packages/core/src/registry.ts";
+import { CLIENT, clientWithKeys } from "./clientKeys.ts";
 import type { Door } from "./door.ts";
+import type { Hooks } from "./hooks.ts";
+import { ADDRESS, PHONE, ROUTES, VERIFIER, type Limiter } from "./limits.ts";
 import { fromThisComputer } from "./local.ts";
-import { pagePolicy } from "./pagePolicy.ts";
+import type { Metrics } from "./metrics.ts";
+import { describe, type OpenApi, type Route, type Why } from "./openapi.ts";
+import { OPEN_STREET_MAP, pagePolicy, SAFE_HEADERS, type Tiles } from "./pagePolicy.ts";
 import {
   RADIUS_METRES,
   type AskRequest,
@@ -41,10 +51,14 @@ import {
   type ErasedJson,
   type HeadcountRequest,
   type HeadcountsJson,
+  type HookJson,
+  type HookSetJson,
   type InboxJson,
   type LoggedAnswerJson,
+  type MapJson,
   type PhoneDataJson,
   type PhonesJson,
+  type QueriesJson,
   type RegistryJson,
   type SetupJson,
 } from "../../../packages/core/src/wire.ts";
@@ -55,8 +69,14 @@ export type AppOptions = {
   webRoot?: string; // the built web app (apps/web/dist), served at /
   localAdmin?: boolean | "first"; // let a page opened on this computer become the admin without a setup code; or the first page that asks, wherever it is (spaces.ts)
   door?: Door; // the way in for phones on the same network, worked from this computer
+  hooks?: Hooks; // tells verifiers' own systems when a question has ended; without it, there's no such address
   https?: { key: string; cert: string }; // serve over HTTPS
-  logger?: boolean | { level: string };
+  logger?: { level: string; stream?: NodeJS.WritableStream };
+  limiter?: Limiter; // how often one sender may ask (limits.ts); without one, as often as it likes
+  metrics?: Metrics; // the figures at /api/metrics (metrics.ts); without them, there's no such address
+  figures?: () => Record<string, number | undefined>; // more of them
+  trustProxy?: false | string[]; // the web servers in front, whose word counts for where a request came from
+  tiles?: Tiles | null; // the pictures under the maps; null for none
 };
 
 // The only circuit files the pages need; nothing else in the build folder is served.
@@ -141,11 +161,15 @@ const REGISTRY = object({
     narrowestMetres: { type: "integer" },
     pooledMetres: { type: "integer" },
     refusals: { enum: ["explained", "uniform"] },
-  }),
-  zones: { type: "array", maxItems: 2000, items: area({ type: "number" }, { zoneId: S.slug, name: S.name, siteKey: S.publicKey }, ["zoneId", "name"]) },
+    keepDays: { type: "integer" },
+    phoneDays: { type: "integer" },
+    acceptLate: { type: "boolean" },
+  }, ["gridStep", "minRadiusMetres", "budget", "narrowestMetres", "pooledMetres", "refusals"]),
+  about: object({ name: S.name, contact: { type: "string", maxLength: ABOUT_LENGTH.contact }, notice: { type: "string", maxLength: ABOUT_LENGTH.notice } }, ["name", "contact"]),
+  zones: { type: "array", maxItems: MAX_ZONES, items: area({ type: "number" }, { zoneId: S.slug, name: S.name, siteKey: S.publicKey }, ["zoneId", "name"]) },
   verifiers: {
     type: "array",
-    maxItems: 1000,
+    maxItems: MAX_VERIFIERS,
     items: object({
       verifierId: S.slug,
       name: S.name,
@@ -161,7 +185,10 @@ const REGISTRY = object({
 
 const BODY = {
   key: object({ publicKey: S.publicKey }), // a phone registering, or a verifier's new key
-  consent: object({ deviceId: S.deviceId, verifierId: S.slug, action: { enum: ["grant", "revoke"] }, time: S.time, signature: S.signature }),
+  consent: object(
+    { deviceId: S.deviceId, verifierId: S.slug, action: { enum: ["grant", "revoke"] }, time: S.time, signature: S.signature, invite: { type: "string", maxLength: 39 } },
+    ["deviceId", "verifierId", "action", "time", "signature"],
+  ),
   commitment: object({ deviceId: S.deviceId, root: S.decimal, tFrom: S.time, tTo: S.time, integrity: INTEGRITY, witness: S.witness, signature: S.signature }),
   response: {
     ...object(
@@ -210,13 +237,31 @@ const BODY = {
   account: object({ verifierId: S.slug, name: S.name, organisation: S.name }),
   site: object({ publicKey: S.publicKey, name: S.name }),
   door: object({ open: { type: "boolean" } }),
+  hook: object({ url: { type: "string", maxLength: 2000 } }),
   empty: object({}),
 };
 
-// How a question the server won't pass on is reported; every other reason is a 409.
-const ASK_STATUS: Partial<Record<Reason, number>> = { "bad-window": 400, "bad-nonce": 400, "not-approved": 403, "wrong-purpose": 403, "not-allowed": 403 };
+// How a question the server won't pass on is reported, and a webhook it won't send to; every
+// other reason is a 409.
+const STATUS: Partial<Record<Why, number>> = {
+  "bad-window": 400,
+  "bad-nonce": 400,
+  "not-approved": 403,
+  "wrong-purpose": 403,
+  "not-allowed": 403,
+  "bad-address": 400,
+  "not-https": 400,
+  "private-address": 400,
+};
+const statusOf = (reason: Why) => STATUS[reason] ?? 409;
 
 const REGISTRY_LIMIT = 1024 * 1024; // the largest edition is well under this
+
+// Which of a verifier's questions: at most 500 at a time, before one it has, about a period.
+const PAGE = object(
+  { limit: { type: "string", pattern: "^([1-9][0-9]?|[1-4][0-9]{2}|500)$" }, ...Object.fromEntries(["before", "from", "to"].map((name) => [name, { type: "string", pattern: "^[0-9]{1,15}$" }])) },
+  [],
+);
 
 // The size of the log's head that a reader saw last, if it says.
 const SINCE = { querystring: object({ since: { type: "string", pattern: "^[0-9]{1,15}$" } }, []) };
@@ -226,30 +271,69 @@ const sinceIn = (request: { query: unknown }): number | undefined => {
   return since === undefined ? undefined : Number(since);
 };
 
+// What the log says about a request and its answer. The address asked for can hold a phone's
+// id, so only its pattern is there.
+const LOGGED = {
+  req: (r: { method: string; routeOptions?: { url?: string } }) => ({ method: r.method, route: r.routeOptions?.url ?? "other" }),
+  res: (r: { statusCode?: number }) => ({ status: r.statusCode }),
+};
+
+const VERIFIERS = new WeakMap<FastifyRequest, Verifier>(); // who is behind a request, once `signedIn` has looked
+
 export function buildApp(options: AppOptions): FastifyInstance {
-  const { server } = options;
+  const { server, limiter, metrics, tiles = OPEN_STREET_MAP } = options;
   const circuitDir = options.circuitDir ?? BUILD_DIR;
   const app = Fastify({
-    logger: options.logger ?? false,
+    logger: options.logger ? { ...options.logger, serializers: LOGGED } : false,
+    genReqId: () => randomUUID(),
     bodyLimit: 64 * 1024,
+    requestTimeout: 30_000, // for all of a request to arrive, so that nobody can hold a connection by sending slowly
+    trustProxy: options.trustProxy ?? false,
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
     https: options.https ?? null,
   }) as unknown as FastifyInstance;
+
+  const routes: Route[] = []; // for the description of the API
+  app.addHook("onRoute", ({ method, url, schema }) => void routes.push(...[method].flat().map((one) => ({ method: one, url, schema }))));
+
+  const wait = (reply: FastifyReply, seconds: number) =>
+    reply.code(429).header("retry-after", seconds).send({ error: "too-many-requests", message: `Too many requests. Try again in ${seconds} s.` });
+
+  app.addHook("onRequest", async (request, reply) => {
+    reply.header("x-request-id", request.id);
+    if (!limiter) return;
+    const route = `${request.method} ${request.routeOptions.url}`;
+    const { deviceId } = (request.params ?? {}) as { deviceId?: string };
+    const seconds =
+      limiter.take(request.ip, ADDRESS) ||
+      (Object.hasOwn(ROUTES, route) ? limiter.take(`${request.ip} ${route}`, ROUTES[route]) : 0) ||
+      (deviceId ? limiter.take(`${request.ip} ${deviceId}`, PHONE) : 0);
+    if (seconds > 0) return wait(reply, seconds);
+  });
+
+  if (metrics) {
+    app.addHook("onResponse", async (request, reply) => metrics.request(request.method, request.is404 ? undefined : request.routeOptions.url, reply.statusCode, reply.elapsedTime / 1000));
+  }
 
   // Static files: the web app when it has been built; otherwise only sendFile() for the circuit.
   app.register(fastifyStatic, {
     root: options.webRoot ?? circuitDir,
     serve: options.webRoot !== undefined,
     index: "index.html",
+    preCompressed: true, // the copies that apps/web/squeeze.ts made, if there are any
+    // The files in assets have a hash of their contents in their names.
+    setHeaders: (reply, file) => void (/[\\/]assets[\\/]/.test(file) && reply.header("cache-control", "public, max-age=31536000, immutable")),
   });
 
-  app.addHook("onSend", async (_request, reply, payload) => {
-    reply.header("x-content-type-options", "nosniff");
-    reply.header("referrer-policy", "no-referrer");
-    reply.header("x-frame-options", "DENY");
+  app.addHook("onSend", async (request, reply, payload) => {
+    reply.headers(SAFE_HEADERS);
+    if (request.url.startsWith("/api/")) reply.header("cache-control", "no-store");
+    // Only a proxy we trust can say that the browser came over HTTPS. The door's own
+    // certificate is no reason to insist on it.
+    if (request.protocol === "https" && !options.https) reply.header("strict-transport-security", "max-age=31536000");
     // Read every time: a new build may have changed the page. It is about a kilobyte.
     if (options.webRoot !== undefined && String(reply.getHeader("content-type")).startsWith("text/html")) {
-      reply.header("content-security-policy", pagePolicy(readFileSync(path.join(options.webRoot, "index.html"), "utf8")));
+      reply.header("content-security-policy", pagePolicy(readFileSync(path.join(options.webRoot, "index.html"), "utf8"), tiles));
     }
     return payload;
   });
@@ -261,7 +345,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
       return reply.code(error.statusCode).send({ error: "bad-request", message: error.message });
     }
     request.log.error(error);
-    return reply.code(500).send({ error: "internal" });
+    return reply.code(500).send({ error: "internal", requestId: request.id });
   });
 
   // The web app is one page that draws every screen, so any address that isn't the API's or
@@ -275,13 +359,19 @@ export function buildApp(options: AppOptions): FastifyInstance {
 
   const outcome = (reply: FastifyReply, o: Outcome) => (o.ok ? reply.send(o) : reply.code(409).send(o));
 
-  async function verifierOf(request: FastifyRequest): Promise<Verifier | undefined> {
-    const match = /^Bearer (\S+)$/.exec(request.headers.authorization ?? "");
-    return match ? server.verifierForToken(match[1]) : undefined;
-  }
-
   const unauthorized = (reply: FastifyReply) =>
     reply.code(401).header("www-authenticate", "Bearer").send({ error: "unauthenticated" });
+
+  // Every verifier's route runs this first, before what was sent is even read.
+  const signedIn = async (request: FastifyRequest, reply: FastifyReply) => {
+    const match = /^Bearer (\S+)$/.exec(request.headers.authorization ?? "");
+    const me = match ? await server.verifierForToken(match[1]) : undefined;
+    if (!me) return unauthorized(reply);
+    const seconds = limiter?.take(`verifier ${me.verifierId}`, VERIFIER) ?? 0;
+    if (seconds > 0) return wait(reply, seconds);
+    VERIFIERS.set(request, me);
+  };
+  const verifierOf = (request: FastifyRequest): Verifier => VERIFIERS.get(request)!;
 
   // Every admin route runs this first. The body is written out as the console wrote it:
   // JSON keeps the order of its fields.
@@ -300,6 +390,29 @@ export function buildApp(options: AppOptions): FastifyInstance {
   // ---------------- public ----------------
 
   app.get("/api/health", async () => ({ ok: true, time: server.now() }));
+  app.get("/api/map", async (): Promise<MapJson> => ({ url: tiles?.url ?? null, credit: tiles?.credit ?? "" }));
+
+  // What all of these are for, take and answer, for whoever writes a program (openapi.ts).
+  let description: OpenApi | undefined;
+  app.get("/api/openapi.json", async () => (description ??= describe(routes, statusOf)));
+
+  // Whether it can do its work, for whatever decides if requests should come here.
+  app.get("/api/ready", async (request, reply) => {
+    try {
+      await server.figures();
+      return { ok: true };
+    } catch (error) {
+      request.log.error(error);
+      return reply.code(503).send({ ok: false });
+    }
+  });
+
+  if (metrics) {
+    app.get("/api/metrics", async (request, reply) => {
+      if (!metrics.opens(request.headers.authorization)) return unauthorized(reply);
+      return reply.type("text/plain; version=0.0.4; charset=utf-8").send(metrics.text({ ...(await server.figures()), ...options.figures?.() }));
+    });
+  }
 
   // The rules everyone checks for themselves: who the authorizer is, and its latest edition.
   app.get("/api/registry", async (): Promise<RegistryJson> => ({
@@ -325,6 +438,12 @@ export function buildApp(options: AppOptions): FastifyInstance {
   // How far the audit log has come, signed (log.ts). It says how many entries there are, and
   // nothing about them.
   app.get<Since>("/api/log", { schema: SINCE }, async (request): Promise<LogJson> => server.log(sinceIn(request)));
+
+  // The client for programs, with this server's keys in it.
+  const { webRoot } = options;
+  if (webRoot !== undefined && existsSync(path.join(webRoot, CLIENT))) {
+    app.get(`/${CLIENT}`, async (_, reply) => reply.type("text/javascript; charset=utf-8").send(clientWithKeys(readFileSync(path.join(webRoot, CLIENT), "utf8"), circuitDir)));
+  }
 
   app.get<{ Params: { file: string } }>("/circuit/:file", async (request, reply) => {
     const entry = Object.hasOwn(CIRCUIT_FILES, request.params.file) ? CIRCUIT_FILES[request.params.file] : undefined;
@@ -406,96 +525,111 @@ export function buildApp(options: AppOptions): FastifyInstance {
     ifSigned<ErasedJson>(reply, await server.erase(signedBy(request))),
   );
 
-  app.post<{ Body: PhoneResponse }>("/api/responses", { schema: { body: BODY.response } }, async (request, reply) =>
-    outcome(reply, await server.respond(request.body)),
-  );
+  app.post<{ Body: PhoneResponse }>("/api/responses", { schema: { body: BODY.response } }, async (request, reply) => {
+    const answered = await server.respond(request.body);
+    if (answered.ok) metrics?.answer(answered.state);
+    return outcome(reply, answered);
+  });
 
   // ---------------- verifiers (bearer token) ----------------
 
-  app.get("/api/me", async (request, reply) => {
-    const me = await verifierOf(request);
-    if (!me) return unauthorized(reply);
-    return me;
-  });
+  app.get("/api/me", { onRequest: signedIn }, async (request) => verifierOf(request));
 
   // The key this verifier's dashboard signs questions with, for the authorizer to approve.
-  app.post<{ Body: { publicKey: string } }>("/api/me/key", { schema: { body: BODY.key } }, async (request, reply) => {
-    const me = await verifierOf(request);
-    if (!me) return unauthorized(reply);
+  app.post<{ Body: { publicKey: string } }>("/api/me/key", { onRequest: signedIn, schema: { body: BODY.key } }, async (request, reply) => {
+    const me = verifierOf(request);
     return outcome(reply, await server.submitKey(me.verifierId, request.body.publicKey));
   });
 
-  app.get<Since>("/api/me/audit", { schema: SINCE }, async (request, reply): Promise<OwnLogJson> => {
-    const me = await verifierOf(request);
-    if (!me) return unauthorized(reply);
+  app.get<Since>("/api/me/audit", { onRequest: signedIn, schema: SINCE }, async (request): Promise<OwnLogJson> => {
+    const me = verifierOf(request);
     return server.auditOf(me.verifierId, sinceIn(request));
   });
 
-  app.get("/api/devices", async (request, reply): Promise<PhonesJson> => {
-    const me = await verifierOf(request);
-    if (!me) return unauthorized(reply);
+  app.get("/api/devices", { onRequest: signedIn }, async (request): Promise<PhonesJson> => {
+    const me = verifierOf(request);
     return server.phonesFor(me.verifierId);
   });
 
-  app.post<{ Body: AskRequest }>("/api/queries", { schema: { body: BODY.ask } }, async (request, reply) => {
-    const me = await verifierOf(request);
-    if (!me) return unauthorized(reply);
+  app.post<{ Body: AskRequest }>("/api/queries", { onRequest: signedIn, schema: { body: BODY.ask } }, async (request, reply) => {
+    const me = verifierOf(request);
     const question = queryFromJson({ ...request.body, queryId: "", verifierId: me.verifierId });
     question.queryId = await questionId(question);
     const asked = await server.ask(question);
-    if (!asked.ok) return reply.code(ASK_STATUS[asked.reason] ?? 409).send(asked);
+    if (!asked.ok) return reply.code(statusOf(asked.reason)).send(asked);
     const result = await server.result(question.queryId);
     return reply.code(201).send(resultToJson(result!));
   });
 
   // The dashboard asks again every few seconds, and a list with its proofs is long: if
   // nothing has changed since the one it has, it isn't sent.
-  app.get("/api/queries", async (request, reply) => {
-    const me = await verifierOf(request);
-    if (!me) return unauthorized(reply);
-    const tag = `"${await server.resultsStamp(me.verifierId)}"`;
-    reply.header("etag", tag);
-    if (request.headers["if-none-match"] === tag) return reply.code(304).send();
-    return { queries: (await server.results(me.verifierId)).map(resultToJson) };
-  });
+  app.get<{ Querystring: { limit?: string; before?: string; from?: string; to?: string } }>(
+    "/api/queries",
+    { onRequest: signedIn, schema: { querystring: PAGE } },
+    async (request, reply): Promise<QueriesJson | undefined> => {
+      const me = verifierOf(request);
+      const tag = `"${await server.resultsStamp(me.verifierId)}"`;
+      reply.header("etag", tag);
+      if (request.headers["if-none-match"] === tag) return reply.code(304).send();
+      const page = Object.fromEntries(Object.entries(request.query).map(([name, value]) => [name, Number(value)]));
+      const { results, next } = await server.results(me.verifierId, page);
+      return { queries: results.map(resultToJson), next: next === null ? null : `${next}` };
+    },
+  );
 
-  app.get<{ Params: { queryId: string } }>("/api/queries/:queryId", async (request, reply) => {
-    const me = await verifierOf(request);
-    if (!me) return unauthorized(reply);
+  app.get<{ Params: { queryId: string } }>("/api/queries/:queryId", { onRequest: signedIn }, async (request, reply) => {
+    const me = verifierOf(request);
     const result = await server.result(request.params.queryId);
     if (!result || result.verifierId !== me.verifierId) return reply.callNotFound();
     return resultToJson(result);
   });
 
   // What the audit log says about one of them, once a signed head covers how it ended.
-  app.get<{ Params: { queryId: string } }>("/api/queries/:queryId/log", async (request, reply) => {
-    const me = await verifierOf(request);
-    if (!me) return unauthorized(reply);
+  app.get<{ Params: { queryId: string } }>("/api/queries/:queryId/log", { onRequest: signedIn }, async (request, reply) => {
+    const me = verifierOf(request);
     const { queryId } = request.params;
     if ((await server.result(queryId))?.verifierId !== me.verifierId) return reply.callNotFound();
     return { logged: (await server.logged(queryId)) ?? null } satisfies LoggedAnswerJson;
   });
 
-  app.post<{ Body: HeadcountRequest }>("/api/headcounts", { schema: { body: BODY.headcount } }, async (request, reply) => {
-    const me = await verifierOf(request);
-    if (!me) return unauthorized(reply);
+  app.post<{ Body: HeadcountRequest }>("/api/headcounts", { onRequest: signedIn, schema: { body: BODY.headcount } }, async (request, reply) => {
+    const me = verifierOf(request);
     const h = { ...request.body, verifierId: me.verifierId };
     const headcountId = await headcountIdOf(h);
     const asked = await server.askHeadcount({ ...h, headcountId });
-    return asked.ok ? reply.code(201).send({ ok: true, headcountId }) : reply.code(ASK_STATUS[asked.reason] ?? 409).send(asked);
+    return asked.ok ? reply.code(201).send({ ok: true, headcountId }) : reply.code(statusOf(asked.reason)).send(asked);
   });
 
-  app.get("/api/headcounts", async (request, reply): Promise<HeadcountsJson> => {
-    const me = await verifierOf(request);
-    if (!me) return unauthorized(reply);
+  app.get("/api/headcounts", { onRequest: signedIn }, async (request): Promise<HeadcountsJson> => {
+    const me = verifierOf(request);
     return server.headcountsBy(me.verifierId);
   });
 
-  app.get<{ Params: { headcountId: string } }>("/api/headcounts/:headcountId", HEADCOUNT_ID, async (request, reply) => {
-    const me = await verifierOf(request);
-    if (!me) return unauthorized(reply);
+  app.get<{ Params: { headcountId: string } }>("/api/headcounts/:headcountId", { onRequest: signedIn, ...HEADCOUNT_ID }, async (request, reply) => {
+    const me = verifierOf(request);
     return (await server.headcountResult(me.verifierId, request.params.headcountId)) ?? reply.callNotFound();
   });
+
+  // Where this verifier's own system is told that a question has ended.
+  const { hooks } = options;
+  if (hooks) {
+    app.get("/api/hook", { onRequest: signedIn }, async (request): Promise<HookJson> => ({ hook: await hooks.view(verifierOf(request).verifierId) }));
+
+    app.put<{ Body: { url: string } }>("/api/hook", { onRequest: signedIn, schema: { body: BODY.hook } }, async (request, reply): Promise<HookSetJson> => {
+      const set = await hooks.set(verifierOf(request).verifierId, request.body.url);
+      return set.ok ? set : reply.code(statusOf(set.reason)).send(set);
+    });
+
+    app.delete("/api/hook", { onRequest: signedIn }, async (request) => {
+      await hooks.remove(verifierOf(request).verifierId);
+      return { ok: true };
+    });
+
+    app.post("/api/hook/test", { onRequest: signedIn }, async (request, reply) => {
+      const result = await hooks.test(verifierOf(request).verifierId);
+      return result === undefined ? reply.callNotFound() : { result };
+    });
+  }
 
   // ---------------- the admin console (requests signed by the authorizer's key) ----------------
 
@@ -548,6 +682,15 @@ export function buildApp(options: AppOptions): FastifyInstance {
     "/api/admin/verifiers/:verifierId/token",
     { preHandler: adminOnly, schema: { params: object({ verifierId: S.slug }), body: BODY.empty } },
     async (request) => ({ token: await server.renewToken(request.params.verifierId) }),
+  );
+
+  app.post<{ Params: { verifierId: string } }>(
+    "/api/admin/verifiers/:verifierId/close",
+    { preHandler: adminOnly, schema: { params: object({ verifierId: S.slug }), body: BODY.empty } },
+    async (request) => {
+      await server.closeVerifier(request.params.verifierId);
+      return { ok: true };
+    },
   );
 
   // The audit log from after an entry on, at most 1,000 entries at a time.

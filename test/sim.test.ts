@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { target, type Heard, type Reading, type Reply, type Spot } from "../sim/phone.ts";
+import { target, type Command, type Heard, type Reading, type Reply, type Spot } from "../sim/phone.ts";
 import { DAY, EAST, NORTH, SITE, T0 } from "./helpers.ts";
 
 const spot = (east: number, north: number, radiusMetres: number): Spot => [SITE.lat + north * NORTH, SITE.lon + east * EAST, radiusMetres];
@@ -59,6 +59,17 @@ test("QueryGuard answers about registered zones only: a wider one for a circle i
   assert.deepEqual(await ask("desk", AWAY), NO);
   assert.deepEqual(await ask("desk", spot(300, -300, 40)), yes(WARD), "answered for the zone around it");
   assert.deepEqual(await ask("desk", spot(20_000, 0, 40)), refused("no-zone"));
+});
+
+test("the list can be longer than a real registry may be, and each zone on it still has to be a sound one", async () => {
+  const many = Array.from({ length: 2100 }, (_, i) => grid(100 + (i % 50), Math.floor(i / 50), 100));
+  const rules: Command = { do: "guard", kind: "queryguard", budget: 10, narrowest: 100, pooled: null, verifiers: { desk: "Site A" } };
+  const { say, ask } = await lab({ zones: [...many, HERE] });
+  await say(rules);
+  assert.deepEqual(await ask("desk", HERE), yes(HERE));
+  assert.deepEqual(await ask("desk", many[0]), NO);
+  await say({ do: "zones", zones: [...many, spot(1, 0, 100)] });
+  await assert.rejects(say(rules), /no phone would take/, "one that isn't on the grid");
 });
 
 test("an organisation's verifiers share one daily limit; another organisation has its own", async () => {

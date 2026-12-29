@@ -1,11 +1,13 @@
 // Prove and verify in Node, from the files in circuits/build. The browser proves with the
 // same circuit files, fetched by URL.
 
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import type { Groth16Proof, PublicSignals } from "snarkjs";
-import type { CircuitInput, CircuitName } from "./circuit.ts";
+import { CIRCUITS, type CircuitInput, type CircuitName } from "./circuit.ts";
 import { checkProof, makeProof } from "./groth16.ts";
 
 export { shutdown } from "./groth16.ts";
@@ -18,6 +20,35 @@ export const artifacts = (name: CircuitName) => ({
   zkey: path.join(BUILD_DIR, `${name}.zkey`),
   vkey: path.join(BUILD_DIR, `${name}_vkey.json`),
 });
+
+// ---- whether they are there ----
+
+// Full simplification halves the geofence circuit, and so the time a proof takes.
+export const COMPILER_OPTIONS = ["--O2", "--r1cs", "--wasm"];
+
+// What a circuit was built from. When its source or the options change, its proving key no
+// longer fits, and it has to be built again.
+export const stampFile = (name: CircuitName) => path.join(BUILD_DIR, `${name}.stamp`);
+
+export async function stampOf(name: CircuitName): Promise<string> {
+  const hash = createHash("sha256").update(COMPILER_OPTIONS.join(" "));
+  // Without line endings, which git may change.
+  for (const file of ["templates.circom", `${name}.circom`]) hash.update((await readFile(path.join(BUILD_DIR, "..", file), "utf8")).replaceAll("\r", ""));
+  return hash.digest("hex");
+}
+
+// The circuits that aren't built, or were built from another source than the one here.
+export async function notBuilt(): Promise<CircuitName[]> {
+  const missing: CircuitName[] = [];
+  for (const name of CIRCUITS) {
+    const { wasm, zkey, vkey } = artifacts(name);
+    const there = [wasm, zkey, vkey, stampFile(name)].every((file) => existsSync(file));
+    if (!there || (await readFile(stampFile(name), "utf8")) !== (await stampOf(name))) missing.push(name);
+  }
+  return missing;
+}
+
+// ---- proving and checking ----
 
 export async function prove(input: CircuitInput, name: CircuitName = "geofence"): Promise<{ proof: Groth16Proof; publicSignals: PublicSignals }> {
   const { wasm, zkey } = artifacts(name);

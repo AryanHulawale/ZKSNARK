@@ -1,0 +1,85 @@
+.industries .card-body {
+  padding: 0.5rem;
+}
+
+.industries .link-grid {
+  --least: 18rem;
+}
+
+.all-industries {
+  margin-bottom: 0.75rem;
+}
+
+/* A picture, the text, and perhaps a button that leads there. */
+.industry-rows > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9rem;
+}
+
+.industry-rows > li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.industry-rows .icon {
+  margin-top: 0.15rem;
+  color: var(--slate);
+}
+
+.industry-rows .button {
+  flex: none;
+  align-self: center;
+}
+
+.industry-limits td:first-child {
+  min-width: 16rem;
+}
+
+.industry-limits td + td {
+  min-width: 7.5rem;
+}
+
+.industry-demo {
+  overflow: hidden;
+}
+
+.industry-demo .card-body > * + * {
+  margin-top: 0.6rem;
+}
+
+.industry-demo .button {
+  margin-top: 1rem;
+}
+
+.industry-changes {
+  margin-top: 1.25rem;
+}
+
+.industry-purposes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+@media (max-width: 46rem) {
+  .industry-rows > li {
+    flex-wrap: wrap;
+  }
+
+  .industry-rows > li > div {
+    flex-basis: calc(100% - 3rem);
+  }
+
+  .industry-rows .button {
+    margin-left: 2.15rem;
+  }
+
+  .industry-limits td:first-child {
+    min-width: 9rem;
+  }
+
+  .industry-limits td + td {
+    min-width: 0;
+  }
+}

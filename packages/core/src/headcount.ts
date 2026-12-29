@@ -29,7 +29,7 @@ import { fromBase64url, sha256, toBase64url } from "./bytes.ts";
 import type { HeadcountClaim } from "./circuit.ts";
 import { verifySignature, type DeviceKeys } from "./device.ts";
 import { shapeText, type Shape } from "./geo.ts";
-import { assess, taints, type Integrity, type Level } from "./integrity.ts";
+import { assess, isLate, taints, type Integrity, type Level } from "./integrity.ts";
 import { ENTRIES_DEPTH } from "./params.ts";
 import { FIELD, poseidon } from "./poseidon.ts";
 import { effectiveWindow, type Span, type Window } from "./protocol.ts";
@@ -125,14 +125,14 @@ export function headcountClaim(h: SignedHeadcount, entriesRoot: bigint, nullifie
 // ---------------- what counts, and what is shown ----------------
 
 // Of one phone's batches, those that count: they reach into the time asked about, are rated
-// High, and aren't within an hour of one rated Low. The gate would let these through for a
-// question too, without a step-up, and there is nobody to ask for one here.
-export function batchesThatCount<T extends Span & { integrity: Integrity }>(window: Window, batches: readonly T[]): T[] {
+// High, came in time, and aren't within an hour of one rated Low. The gate would let these
+// through for a question too, without a step-up, and there is nobody to ask for one here.
+export function batchesThatCount<T extends Span & { integrity: Integrity; receivedAt: number }>(window: Window, batches: readonly T[]): T[] {
   const rated = (level: Level) => batches.filter((b) => assess(b.integrity).level === level);
   const low = rated("low");
   return rated("high").filter((b) => {
     const time = effectiveWindow(window, b);
-    return time !== undefined && !low.some((l) => taints(l, time));
+    return time !== undefined && !isLate(b) && !low.some((l) => taints(l, time));
   });
 }
 

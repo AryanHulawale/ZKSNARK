@@ -8,6 +8,8 @@ import { duration, sizeText } from "../shared/format.ts";
 import { Hint } from "../shared/Hint.tsx";
 import { Segmented } from "../shared/Segmented.tsx";
 import { Slider } from "../shared/Slider.tsx";
+import { byName, groupsOf, type Person } from "./people.ts";
+import type { Who } from "./sheet.ts";
 
 // The first one until another is picked, and again if that one goes away.
 export function useChoice(options: readonly string[]): [string, (option: string) => void] {
@@ -25,6 +27,49 @@ export function PurposeField({ purposes, value, onChange }: { purposes: readonly
         {purposes.map((p) => (
           <option key={p}>{p}</option>
         ))}
+      </select>
+    </div>
+  );
+}
+
+// ---------------- everybody, a group, or one person ----------------
+
+const GROUP = "group ";
+const PERSON = "person ";
+
+export function useWho(people: readonly Person[]): [value: string, who: Who | undefined, choose: (value: string) => void] {
+  const [value, choose] = useChoice(["", ...groupsOf(people).map((g) => GROUP + g), ...people.map((p) => PERSON + p.id)]);
+  const person = value.startsWith(PERSON) ? people.find((p) => PERSON + p.id === value) : undefined;
+  const who = person ? { personId: person.id, name: person.name } : value ? { group: value.slice(GROUP.length) } : undefined;
+  return [value, who, choose];
+}
+
+export function WhoField({ people, value, onChange }: { people: readonly Person[]; value: string; onChange: (value: string) => void }) {
+  const id = useId();
+  const groups = groupsOf(people);
+  return (
+    <div className="field">
+      <label htmlFor={id}>Who</label>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Everybody</option>
+        {groups.length > 0 && (
+          <optgroup label="A group">
+            {groups.map((g) => (
+              <option key={g} value={GROUP + g}>
+                {g}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {people.length > 0 && (
+          <optgroup label="One person">
+            {[...people].sort(byName).map((p) => (
+              <option key={p.id} value={PERSON + p.id}>
+                {[p.name, p.number].filter(Boolean).join(", ")}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </select>
     </div>
   );

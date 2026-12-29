@@ -47,15 +47,16 @@ import {
   type SignedHeadcount,
   type SignedMember,
 } from "./headcount.ts";
-import { KEEP_SECONDS } from "./keeping.ts";
+import { keepingFor } from "./keeping.ts";
 import { OWN_ENTRIES, type LoggedJson, type LogJson, type OwnLogJson, type Recorded, type SignedHead } from "./log.ts";
 import { signHead } from "./logbook.ts";
 import { growTree } from "./merkle.ts";
 import { ENTRIES_DEPTH } from "./params.ts";
 import { letOthersWork } from "./turns.ts";
 import { commitmentMessage, MAX_BATCH_SECONDS, verifyCommitment, type SignedCommitment } from "./commitment.ts";
-import { assess, decide, gateFor, isIntegrity, TAINT_SECONDS, taints, worstOf, type Assurance, type BatchRef } from "./integrity.ts";
+import { assess, decide, gateFor, isIntegrity, isLate, LATE_AFTER, TAINT_SECONDS, taints, worstOf, type Assurance, type BatchRef } from "./integrity.ts";
 import { consentMessage, type SignedConsent } from "./consent.ts";
+import { isTaken } from "./invite.ts";
 import { bareShape, contains } from "./geo.ts";
 import {
   adminMessage,
@@ -92,7 +93,7 @@ import {
 import { CODE_ARRIVAL_SECONDS, codeHolds, needsCode, SLOT_SECONDS, type OpenedCode } from "./siteCode.ts";
 import { SiteScreens, type SiteScreen } from "./siteScreens.ts";
 import { verify } from "./zk.ts";
-import { SqliteStore, type QueryClose, type Store, type StoredCommitment, type StoredHeadcount, type StoredQuery, type Verifier } from "./store.ts";
+import { SqliteStore, type Page, type QueryClose, type Store, type StoredCommitment, type StoredHeadcount, type StoredQuery, type Verifier } from "./store.ts";
 import type {
   Answer,
   ConsentView,
@@ -120,6 +121,7 @@ export type Reason =
   // consent and reading the inbox
   | "unknown-verifier"
   | "stale-consent"
+  | "bad-invite"
   | "stale-request"
   // asking
   | "bad-window"
@@ -165,7 +167,7 @@ export type Outcome = { ok: true } | Refusal;
 
 // An answer the server took: how the question closed.
 export type Answered = { ok: true; state: QueryClose["state"] };
-export type Committed = { ok: true; seq: number };
+export type Committed = { ok: true; seq: number; late?: true };
 
 // A question and its answer as its verifier sees them.
 export type Result = Query & Answer;
@@ -180,7 +182,6 @@ export type SignedRequest = { deviceId: string; time: number; signature: string 
 
 export type Rules = {
   maxClockSkew: number; // s: how far ahead of the server clock a phone's clock may run
-  maxCommitDelay: number; // s: a batch must reach the server this soon after its last reading
   maxBatchSpan: number; // s: longest time one batch may cover
   queryTtl: number; // s: the longest a question may stay open
   maxConsentAge: number; // s: a consent change must be signed this close to the server clock
@@ -191,7 +192,6 @@ export type Rules = {
 
 export const DEFAULT_RULES: Rules = {
   maxClockSkew: 60,
-  maxCommitDelay: 600,
   maxBatchSpan: MAX_BATCH_SECONDS,
   queryTtl: 600,
   maxConsentAge: 300,
@@ -342,6 +342,12 @@ export class Server {
     return token;
   }
 
+  // Its token stops working and it can't sign in any more. What it asked stays, and so does
+  // its place in the registry until the next edition leaves it out. A new token opens it again.
+  async closeVerifier(verifierId: string): Promise<void> {
+    if (!(await this.#store.closeVerifier(verifierId, this.#now()))) throw new RangeError(`there's no verifier ${verifierId}`);
+  }
+
   async verifierForToken(token: string): Promise<Verifier | undefined> {
     if (!token) return undefined;
     return this.#store.verifierByTokenHash(await secretHash(token));
@@ -379,12 +385,13 @@ export class Server {
     const device = await this.#store.device(c.deviceId);
     if (!device) return reject("unknown-device");
     if (!(await verifySignature(device.publicKey, consentMessage(c), c.signature))) return reject("bad-signature");
+    if (c.invite !== undefined && (c.action !== "grant" || !isTaken(c.invite))) return reject("bad-invite");
     if (!(await this.#store.verifier(c.verifierId))) return reject("unknown-verifier");
     const now = this.#now();
     if (!fresh(c.time, now, this.#rules.maxConsentAge)) return reject("stale-consent");
     // A change only counts if it was signed after the current one, so an old grant
     // can't be replayed to undo a revoke. A revoke also closes open questions.
-    const record = { deviceId: c.deviceId, verifierId: c.verifierId, granted: c.action === "grant", time: c.time, signature: c.signature };
+    const record = { deviceId: c.deviceId, verifierId: c.verifierId, granted: c.action === "grant", time: c.time, signature: c.signature, invite: c.invite };
     if ((await this.#store.setConsent(record, now)) === "stale") return reject("stale-consent");
     return { ok: true };
   }
@@ -397,9 +404,9 @@ export class Server {
     const organisation = await this.#organisationOf(verifierId, registry);
     const budget = registry?.policy.budget ?? 0;
     const times = await this.#store.questionTimes(organisation, now);
-    const devices = (await this.#store.devicesConsentingTo(verifierId)).map(({ deviceId, since }) => {
+    const devices = (await this.#store.devicesConsentingTo(verifierId)).map(({ deviceId, since, invite }) => {
       const { used, nextAt } = usageOf(times.get(deviceId) ?? [], budget, now);
-      return { deviceId, since, used, nextAt };
+      return { deviceId, since, used, nextAt, invite };
     });
     return { budget, devices, registryVersion: registry?.version ?? null };
   }
@@ -432,7 +439,7 @@ export class Server {
   }
 
   async #consentsOf(deviceId: string): Promise<ConsentView[]> {
-    return (await this.#store.consentsOf(deviceId)).map(({ verifierId, granted, time }) => ({ verifierId, granted, time }));
+    return (await this.#store.consentsOf(deviceId)).map(({ verifierId, granted, time, invite }) => ({ verifierId, granted, time, ...(invite && { invite }) }));
   }
 
   // The same check for what else a phone asks about itself. Erasing works twice, for a
@@ -459,6 +466,7 @@ export class Server {
     const now = this.#now();
     await this.#store.settle(now);
     const questions = await Promise.all((await this.#store.queriesAbout(deviceId)).map((q) => this.#toResult(q)));
+    const { answers } = await this.#store.keeping();
     return {
       deviceId,
       publicKey: (await this.#store.device(deviceId))!.publicKey,
@@ -466,12 +474,12 @@ export class Server {
       permissions: await this.#consentsOf(deviceId),
       member: await this.#store.member(deviceId),
       batches: (await this.#store.batchesOf(deviceId)).map(({ keptUntil, ...c }) => ({ ...signedPart(c), receivedAt: c.receivedAt, keptUntil })),
-      questions: questions.map((q) => ({ ...resultToJson(q), keptUntil: q.expiresAt + KEEP_SECONDS.answers })),
+      questions: questions.map((q) => ({ ...resultToJson(q), keptUntil: q.expiresAt + answers })),
       log: await this.#store.auditAbout(deviceId),
     };
   }
 
-  // Delete it all, but for the answers that others have, which are theirs to keep a year.
+  // Delete it all, but for the answers that others have, which are theirs to keep.
   async erase(request: SignedRequest): Promise<ErasedJson | Refusal> {
     const refused = await this.#ownRequest("erase", request);
     if (refused) return refused;
@@ -479,7 +487,8 @@ export class Server {
   }
 
   // An accepted batch's receipt carries the number the server gave it, so the phone knows
-  // which questions it may answer from it: only those numbered after it.
+  // which questions it may answer from it: only those numbered after it. It also says if the
+  // batch came late, which only counts where the rules let it, for as long as phones remember.
   async commit(c: SignedCommitment): Promise<Committed | Refusal> {
     const device = await this.#store.device(c.deviceId);
     if (!device) return reject("unknown-device");
@@ -489,18 +498,23 @@ export class Server {
     // A phone that never got the receipt sends the batch again, perhaps much later: it
     // gets the same receipt, so it doesn't throw away a batch the server has.
     const before = await this.#store.commitment(c.deviceId, c.root);
-    if (before && commitmentMessage(before) === commitmentMessage(c)) return { ok: true, seq: before.seq };
+    if (before && commitmentMessage(before) === commitmentMessage(c)) return receiptOf(before);
     if (!Number.isSafeInteger(c.tFrom) || !Number.isSafeInteger(c.tTo) || c.tFrom > c.tTo) return reject("bad-span");
     const now = this.#now();
     if (c.tTo - c.tFrom > this.#rules.maxBatchSpan) return reject("span-too-long");
     if (c.tTo > now + this.#rules.maxClockSkew) return reject("from-the-future");
-    if (now > c.tTo + this.#rules.maxCommitDelay) return reject("committed-too-late");
+    if (now > c.tTo + (await this.#mostDelay())) return reject("committed-too-late");
     // One history per phone: the store checks that each batch starts after the previous
     // one ended, in the same atomic step that saves it.
     const stored = await this.#store.appendCommitment(c, now);
     if (stored === "overlaps") return reject("overlaps-earlier-batch");
     if (stored === "duplicate") return reject("duplicate-root");
-    return { ok: true, seq: stored.seq };
+    return receiptOf({ seq: stored.seq, tTo: c.tTo, receivedAt: now });
+  }
+
+  async #mostDelay(): Promise<number> {
+    const policy = (await this.registry())?.policy;
+    return policy?.acceptLate ? keepingFor(policy).phone : LATE_AFTER;
   }
 
   // ---------------- questions ----------------
@@ -596,7 +610,8 @@ export class Server {
   // named for a step-up, if the server has it and it was sent after the question was asked;
   // and whether a site code came with it, where the zone has a site key.
   async #assure(q: StoredQuery, zone: RegisteredZone, parts: Part[], r: ProofResponse): Promise<Assurance> {
-    const { score, level, findings } = worstOf(parts.map((p) => p.batch.integrity));
+    const { score, level, findings } = worstOf(parts.map(({ batch }) => ({ integrity: batch.integrity, late: isLate(batch) })));
+    const late = [...new Set(parts.filter((p) => isLate(p.batch)).map((p) => p.batch.root))];
     const near = await this.#store.commitmentsOverlapping(q.deviceId, q.tStart - TAINT_SECONDS, q.tEnd + TAINT_SECONDS);
     const low = near.find((b) => assess(b.integrity).level === "low" && parts.some((p) => b.root !== p.batch.root && taints(b, p.window)));
     const fresh = r.stepUp === undefined ? undefined : await this.#store.commitment(q.deviceId, r.stepUp);
@@ -604,6 +619,7 @@ export class Server {
       score,
       level,
       findings,
+      ...(late.length > 0 && { late }),
       gate: gateFor(level),
       taintedBy: low ? refTo(low) : null,
       stepUp: fresh && fresh.seq > q.seq ? refTo(fresh) : null,
@@ -624,9 +640,12 @@ export class Server {
     return q && (await this.#toResult(q));
   }
 
-  // A verifier's own questions, newest first.
-  async results(verifierId: string): Promise<Result[]> {
-    return Promise.all((await this.#store.queriesBy(verifierId)).map((q) => this.#toResult(q)));
+  // A verifier's questions, newest first, and where to go on from if there are more.
+  async results(verifierId: string, page: Page = {}): Promise<{ results: Result[]; next: number | null }> {
+    const { limit = 200 } = page;
+    const found = await this.#store.queriesBy(verifierId, { ...page, limit: limit + 1 });
+    const shown = found.slice(0, limit);
+    return { results: await Promise.all(shown.map((q) => this.#toResult(q))), next: found.length > limit ? shown[shown.length - 1].seq : null };
   }
 
   // Changes whenever one of them does: everything that happens to a question is in the log.
@@ -783,6 +802,12 @@ export class Server {
     return (await this.#store.logKey()).publicKey;
   }
 
+  // How much there is here, for whoever looks after the server. It asks the database, so it
+  // fails if that does.
+  async figures(): Promise<Record<string, number>> {
+    return this.#store.figures(this.#now());
+  }
+
   // How far the log has come, signed. With `since`, the size of a head somebody saw before,
   // it comes with the hashes that show the log still begins with all that head covered.
   async log(since?: number): Promise<LogJson> {
@@ -844,7 +869,6 @@ export class Server {
   }
 }
 
-
 type Counting = { member: string; root: string };
 
 // The list for a headcount: an entry for each batch, which takes a while for many. Sorted,
@@ -860,6 +884,8 @@ async function entriesFor(counting: Counting[]): Promise<bigint[]> {
 
 // One part of a question: the batch its proof is from, and the time the proof may use.
 type Part = { batch: StoredCommitment; window: Window; proof: Groth16Proof };
+
+const receiptOf = (c: { seq: number; tTo: number; receivedAt: number }): Committed => ({ ok: true, seq: c.seq, ...(isLate(c) && { late: true }) });
 
 // The part of a stored commitment the phone signed.
 function signedPart(c: StoredCommitment): SignedCommitment {

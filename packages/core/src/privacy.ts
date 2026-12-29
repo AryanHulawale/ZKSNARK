@@ -3,8 +3,9 @@
 // A reading at a private place, or taken in the quiet hours, is never used to answer
 // anything. The phone goes on recording and sealing it like any other, so the server
 // sees the same steady batches as always, and a question about such a time gets the same
-// "no proof" as one about a time the phone was elsewhere. To answer nothing at all there
-// is a pause, which stops the recording and does leave a gap.
+// "no proof" as one about a time the phone was elsewhere. The owner can also have nothing
+// recorded in the quiet hours, after work for example, or pause the phone at any time. That
+// does leave a gap, which the server sees.
 //
 // A private place is a circle somewhat off the spot it is made for. Fitness apps that
 // hide a circle around people's homes gave the homes away by where the circle was. Here
@@ -14,7 +15,7 @@ import { randomFraction } from "./bytes.ts";
 import { isInside, zoneFor, type Circle, type Point } from "./geo.ts";
 
 export type PrivatePlace = Circle & { id: string; name: string };
-export type Quiet = { from: number; to: number }; // minutes after midnight; from 22:00 to 07:00 crosses it
+export type Quiet = { from: number; to: number; off?: boolean }; // minutes after midnight; from 22:00 to 07:00 crosses it. `off`: nothing is recorded then
 export type Privacy = { places: PrivatePlace[]; quiet: Quiet | null };
 
 export const NO_PRIVACY: Privacy = { places: [], quiet: null };
@@ -40,6 +41,9 @@ export function hides(p: Privacy, minutesWest: number): (s: Point & { t: bigint 
     return zones.some((z) => isInside(s, z));
   };
 }
+
+// Whether the phone records at this time.
+export const recordsAt = (p: Privacy, time: number, minutesWest: number) => !(p.quiet?.off && inQuietHours(p.quiet, minuteOfDay(time, minutesWest)));
 
 const minuteOfDay = (time: number, minutesWest: number) => ((Math.floor(time / 60) - minutesWest) % 1440 + 1440) % 1440;
 

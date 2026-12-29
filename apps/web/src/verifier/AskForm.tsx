@@ -5,10 +5,12 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import type { DeviceKeys } from "#core/device.ts";
 import { bareShape, type Shape } from "#core/geo.ts";
+import { keepingFor } from "#core/keeping.ts";
 import type { Side } from "#core/protocol.ts";
 import { zonesCovering, type RegisteredZone, type SignedRegistry } from "#core/registry.ts";
 import { needsCode } from "#core/siteCode.ts";
 import { RADIUS_METRES, type AccountJson, type PhonesJson, type ResultJson } from "#core/wire.ts";
+import { Link } from "../router.tsx";
 import { coords, dayClock, metres, reasonText, shortId, sizeText } from "../shared/format.ts";
 import { api, describe } from "../shared/http.ts";
 import { Segmented } from "../shared/Segmented.tsx";
@@ -16,9 +18,10 @@ import { Slider } from "../shared/Slider.tsx";
 import { serverNow } from "../shared/time.ts";
 import { Meter } from "../shared/ui.tsx";
 import { HowField, partsFor, PurposeField, TOO_SHORT, useChoice, ZoneSelect, type How } from "./fields.tsx";
-import type { Names } from "./sheet.ts";
+import type { Names } from "./people.ts";
 import { signedQuestion } from "./signer.ts";
-import { TimeField, windowOf, type Times } from "./TimeField.tsx";
+import { TimeField } from "./TimeField.tsx";
+import { windowOf, type Times } from "./times.ts";
 import { ZoneMap, type Focus } from "./ZoneMap.tsx";
 
 const WHERE = [
@@ -63,6 +66,7 @@ export function AskForm(props: {
   const about: Shape | null = where === "circle" ? centre && { ...centre, radiusMetres: radius } : (zone ?? null);
   const phone = devices.find((d) => d.deviceId === deviceId);
   const usedUp = phone !== undefined && phone.nextAt !== null;
+  const back = keepingFor(registry?.policy).phone;
 
   const time = windowOf(times, serverNow());
   const parts = partsFor(how, time);
@@ -76,7 +80,7 @@ export function AskForm(props: {
   async function ask(event: FormEvent) {
     event.preventDefault();
     if (!deviceId || !about || !keys) return;
-    const asked = windowOf(times, serverNow());
+    const asked = windowOf(times, serverNow(), back);
     if (typeof asked === "string") return setError(asked);
     if (how.how === "throughout" && parts === 1) return setError(TOO_SHORT);
     setAsking(true);
@@ -100,7 +104,9 @@ export function AskForm(props: {
         <div className="field">
           <label htmlFor="phone">Phone</label>
           {devices.length === 0 ? (
-            <p className="quiet small">No phone lets you ask right now. Its owner has to allow {me.name} in the phone app first.</p>
+            <p className="quiet small">
+              No phone lets you ask right now. <Link to="/verifier/people">Invite people</Link>, or have them allow {me.name} in the phone app.
+            </p>
           ) : (
             <select id="phone" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
               {devices.map((d) => (
@@ -162,7 +168,7 @@ export function AskForm(props: {
           <Segmented label="Which side of it the phone was" name="side" full value={side} options={SIDE} onChange={setSide} />
         </div>
 
-        <TimeField times={times} onChange={setTimes} />
+        <TimeField times={times} back={back} onChange={setTimes} />
 
         <HowField value={how} time={time} onChange={setHow} />
 

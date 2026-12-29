@@ -16,6 +16,11 @@
   font-size: var(--step-3);
 }
 
+.demo-curtain .demo-industry {
+  max-width: 20rem;
+  margin-bottom: 1.25rem;
+}
+
 .demo-curtain .lead {
   font-size: var(--step-1);
 }
@@ -32,35 +37,10 @@
   margin: 1.5rem 0 1.25rem;
 }
 
-/* The campus as a surveyor would draw it. */
-.demo-plan {
-  width: 100%;
+.demo-curtain .scene-plan {
   height: 100%;
   padding: 1.5rem;
   border-left: 1px solid var(--rule);
-  background: var(--sunken);
-}
-
-.plan-campus {
-  fill: var(--card);
-  stroke: var(--edge);
-  stroke-width: 1.5;
-}
-
-.plan-room {
-  fill: var(--intaglio-wash);
-  stroke: var(--intaglio);
-  stroke-width: 2.5;
-}
-
-.plan-disc {
-  fill: var(--press);
-}
-
-.demo-plan text {
-  fill: #fff;
-  font-size: 15px;
-  font-weight: 700;
 }
 
 /* ---- while it is on ---- */
@@ -292,7 +272,7 @@
     position: static;
   }
 
-  .demo-plan {
+  .demo-curtain .scene-plan {
     height: auto;
     max-height: 24rem;
     border-width: 1px 0 0;

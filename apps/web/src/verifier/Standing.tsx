@@ -10,6 +10,7 @@ import { day, dayClock } from "../shared/format.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { EmptySeal, Seal } from "../shared/Seal.tsx";
 import { serverNow } from "../shared/time.ts";
+import { LoadCopy, SaveCopy } from "./CopyDialogs.tsx";
 import type { Rules } from "./rules.ts";
 
 type Because = "bad-rules" | "no-key" | "no-rules" | "waiting" | "other-key" | "expired";
@@ -32,15 +33,19 @@ type About = { rules: Rules; me: AccountJson; keys: DeviceKeys | null };
 const RulesSeal = ({ rules: { registry }, size }: { rules: Rules; size: number }) =>
   registry ? <Seal value={registry.signature} size={size} detail={size < 60 ? "small" : undefined} label={`Seal of edition ${registry.version}`} /> : <EmptySeal size={size} />;
 
-// The account, at the top of every page. It opens on the approval behind it.
-export function Account({ standing, onSignOut, ...about }: About & { standing: Standing; onSignOut?: () => void }) {
+type AccountProps = About & { standing: Standing; onSignOut?: () => void; onCopyLoaded?: () => void };
+
+// The account, at the top of every page. It opens on the approval behind it. With
+// `onCopyLoaded`, what this browser keeps can be taken to another one and back.
+export function Account({ standing, onSignOut, onCopyLoaded, ...about }: AccountProps) {
   const { rules, me, keys } = about;
   const { registry, authorizer } = rules;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"account" | "save" | "load" | null>(null);
+  const close = () => setOpen(null);
   const purposes = registry?.verifiers.find((v) => v.verifierId === me.verifierId)?.purposes;
   return (
     <>
-      <button className="account" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <button className="account" aria-haspopup="dialog" onClick={() => setOpen("account")}>
         <RulesSeal rules={rules} size={36} />
         <span>
           <strong>{me.name}</strong>
@@ -48,10 +53,12 @@ export function Account({ standing, onSignOut, ...about }: About & { standing: S
         </span>
         <Icon name="chevron" size={16} />
       </button>
-      {open && (
+      {open === "save" && <SaveCopy me={me} onClose={close} />}
+      {open === "load" && onCopyLoaded && <LoadCopy me={me} onLoaded={onCopyLoaded} onClose={close} />}
+      {open === "account" && (
         <Dialog
           title={me.name}
-          onClose={() => setOpen(false)}
+          onClose={close}
           foot={
             <>
               {onSignOut && (
@@ -60,7 +67,7 @@ export function Account({ standing, onSignOut, ...about }: About & { standing: S
                   Sign out
                 </button>
               )}
-              <button className="button" onClick={() => setOpen(false)}>
+              <button className="button" onClick={close}>
                 Done
               </button>
             </>
@@ -89,6 +96,21 @@ export function Account({ standing, onSignOut, ...about }: About & { standing: S
               </Fact>
             )}
           </dl>
+          {onCopyLoaded && (
+            <div className="account-copy">
+              <p className="quiet small">Your people and rounds are only in this browser. To go on in another one, take a copy there.</p>
+              <div className="actions">
+                <button className="button secondary compact" onClick={() => setOpen("save")}>
+                  <Icon name="download" />
+                  Save a copy
+                </button>
+                <button className="button secondary compact" onClick={() => setOpen("load")}>
+                  <Icon name="upload" />
+                  Load a copy
+                </button>
+              </div>
+            </div>
+          )}
         </Dialog>
       )}
     </>

@@ -15,6 +15,10 @@
 // Only batches the server accepted are used, because a proof from any other batch
 // would be refused.
 //
+// While the server can't be reached the phone doesn't seal, but keeps the last three quarters
+// of an hour or more open: a batch covers an hour at most, and is in time if its last reading
+// is new. So a short while out of touch loses nothing.
+//
 // While the phone stays somewhere, its readings are sealed at one remembered spot
 // (places.ts). Readings the owner keeps back (privacy.ts) are sealed like the rest, but
 // never used.
@@ -54,8 +58,9 @@ import { codeInWindow, needsCode, type OpenedCode, type SiteCode } from "./siteC
 
 export type Prove = (input: CircuitInput, circuit?: CircuitName) => Promise<{ proof: Groth16Proof }>; // the geofence circuit, unless told
 
-// A batch the server accepted, with the number the server gave it (see Query.seq).
-export type AcceptedBatch = Batch & { seq?: number };
+// A batch the server accepted, with the number the server gave it (see Query.seq), and
+// whether it came late.
+export type AcceptedBatch = Batch & { seq?: number; late?: true };
 
 // `last` is the last reading sealed, and `rest` the one the phone had come to rest at by
 // then: the next batch's checks start from them. `secret` is what the phone is counted by in
@@ -76,12 +81,13 @@ export type Plan = {
   site: OpenedCode | "missing" | null; // the code scanned at the site; null if the answer needs none
 };
 
-type Pick = { batch: Batch; index: number; window: Window; assessment: Assessment; taintedBy: Span | null; gate: Gate };
+type Pick = { batch: AcceptedBatch; index: number; window: Window; assessment: Assessment; taintedBy: Span | null; gate: Gate };
 
 const rootOf = (batch: Batch) => batch.tree.root.toString();
 const drawOf = (batch: Batch) => batch.samples[0].salt; // random, never sent, and the same every time
 const byDraw = (a: Batch, b: Batch) => (drawOf(a) < drawOf(b) ? -1 : 1);
 const GATE_ORDER: Record<Gate, number> = { proceed: 0, "step-up": 1, deny: 2 };
+const STAYS_OPEN = (MAX_BATCH_SECONDS * 3) / 4;
 
 // The server takes no proof from a batch it numbered after the question. Where either
 // number is unknown, the batch is tried, and the server has the last word.
@@ -168,21 +174,23 @@ export class ProverDevice {
     return true;
   }
 
-  // Whether a reading at `t` can still go in the batch being filled. If not (the phone slept,
-  // or was closed for a while), seal that batch first: the server would refuse both together.
-  fits(t: number): boolean {
-    return this.#open.length === 0 || t - this.#open[0].t <= MAX_BATCH_SECONDS;
+  // Before a reading at `t` that would make the open batch longer than the server takes, seal
+  // the oldest of them. All of them, if the phone slept or was closed for a while.
+  async makeRoom(t: number, options: { clockOff?: boolean } = {}): Promise<void> {
+    if (this.#open.length > 0 && t - this.#open[0].t > MAX_BATCH_SECONDS) await this.closeBatch({ ...options, until: t - STAYS_OPEN });
   }
 
-  // Seal the open readings into a batch, with the integrity checks run from the last
-  // sealed reading, and return the signed commitment to send. `clockOff` says the phone's
-  // clock is off the server's; `code` is a site code it has just scanned. The batch waits in
-  // `unsent` until the server's answer is reported back.
-  async closeBatch(options: { clockOff?: boolean; code?: SiteCode } = {}): Promise<SignedCommitment> {
-    const batch = await makeBatch(this.#open, { previous: this.#last, rest: this.#rest, ...options });
-    this.#last = this.#open.reduce((a, b) => (b.t > a.t ? b : a));
-    this.#rest = followRest(this.#open, this.#rest).rest;
-    this.#open = [];
+  // Seal the open readings into a batch, or only those up to `until`, with the integrity
+  // checks run from the last sealed reading, and return the signed commitment to send.
+  // `clockOff` says the phone's clock is off the server's; `code` is a site code it has just
+  // scanned. The batch waits in `unsent` until the server's answer is reported back.
+  async closeBatch(options: { clockOff?: boolean; code?: SiteCode; until?: number } = {}): Promise<SignedCommitment> {
+    const { until = Number.POSITIVE_INFINITY, ...seal } = options;
+    const sealing = this.#open.filter((r) => r.t <= until);
+    const batch = await makeBatch(sealing, { previous: this.#last, rest: this.#rest, ...seal });
+    this.#last = sealing.reduce((a, b) => (b.t > a.t ? b : a));
+    this.#rest = followRest(sealing, this.#rest).rest;
+    this.#open = this.#open.filter((r) => r.t > until);
     this.#unsent.push(batch);
     return signCommitment(this.#keys, batch);
   }
@@ -193,12 +201,12 @@ export class ProverDevice {
   }
 
   // The server accepted this batch, and numbered it `seq`: from now on it can answer
-  // questions numbered after it.
-  accepted(root: string, seq?: number): void {
+  // questions numbered after it. `late`: it came late, by the server's clock.
+  accepted(root: string, seq?: number, late = false): void {
     const batch = this.#unsent.find((b) => rootOf(b) === root);
     if (!batch) return;
     this.#unsent = this.#unsent.filter((b) => b !== batch);
-    this.#batches.push(seq === undefined ? batch : { ...batch, seq });
+    this.#batches.push({ ...batch, ...(seq !== undefined && { seq }), ...(late && { late }) });
   }
 
   // The server refused this batch: its readings can never be used, so drop them.
@@ -233,7 +241,7 @@ export class ProverDevice {
       const fits = (s: Sample) => s.t >= BigInt(window.tStart) && s.t <= BigInt(window.tEnd) && isInside(s, zone) === (query.side === "inside");
       const index = batch.samples.findIndex((s) => fits(s) && !this.#hidden(s));
       if (index < 0) continue;
-      const assessment = assess(batch.integrity);
+      const assessment = assess(batch.integrity, batch.late);
       const low = this.#batches.find((b) => b !== batch && assess(b.integrity).level === "low" && taints(b, window));
       const taintedBy = low ? { tFrom: low.tFrom, tTo: low.tTo } : null;
       found.push({ batch, index, window, assessment, taintedBy, gate: taintedBy ? "deny" : gateFor(assessment.level) });
@@ -262,7 +270,7 @@ export class ProverDevice {
       if (!pick) return undefined;
       picks.push(pick);
     }
-    const assessment = worstOf(picks.map((p) => p.batch.integrity));
+    const assessment = worstOf(picks.map((p) => p.batch));
     const taintedBy = picks.find((p) => p.taintedBy)?.taintedBy ?? null;
     const plan: Plan = {
       parts: picks.map(({ batch, window }) => ({ root: rootOf(batch), window })),
@@ -383,8 +391,8 @@ export class ProverDevice {
   }
 
   // Let a verifier ask about this phone, or stop it. `time` is now, in Unix seconds.
-  consent(verifierId: string, action: ConsentAction, time: number): Promise<SignedConsent> {
-    return signConsent(this.#keys, verifierId, action, time);
+  consent(verifierId: string, action: ConsentAction, time: number, invite?: string): Promise<SignedConsent> {
+    return signConsent(this.#keys, verifierId, action, time, invite);
   }
 
   // The signature that lets this phone, and only it, read its inbox at `time`.

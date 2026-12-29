@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import type { Shape } from "#core/geo.ts";
 import type { RegisteredZone } from "#core/registry.ts";
 import { baseTiles, DEFAULT_VIEW, INK } from "../shared/tiles.ts";
 import { boundsOf, drawArea, largestFirst, nameZone, tidyNames } from "../shared/areas.ts";
@@ -17,12 +18,13 @@ export function GridMap(props: {
   chosen: number | null;
   unpublished: ReadonlySet<string>; // ids of zones that differ from the edition in force
   gridStep: number;
+  look?: readonly Shape[]; // bring these into view, when it changes
   tip?: string; // what a click does now
   onChoose: (index: number) => void;
   onPlace: (lat: number, lon: number) => void;
   onView: (centre: { lat: number; lon: number }) => void;
 }) {
-  const { zones, chosen, unpublished, gridStep, tip } = props;
+  const { zones, chosen, unpublished, gridStep, look, tip } = props;
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const grid = useRef<L.LayerGroup | null>(null);
@@ -101,9 +103,16 @@ export function GridMap(props: {
 
   // Bring a zone into view when it is chosen from the list, or placed off the screen.
   const place = chosen === null ? undefined : zones[chosen];
+  const show = (areas: readonly Shape[]) => map.current?.fitBounds(boundsOf(areas).pad(0.2), { maxZoom: 16 });
+  useEffect(() => {
+    if (place && map.current && !map.current.getBounds().contains(boundsOf([place]))) show([place]);
+  }, [place?.zoneId]);
   useEffect(() => {
     if (place && map.current && !map.current.getBounds().contains([place.lat, place.lon])) map.current.panTo([place.lat, place.lon]);
   }, [place?.lat, place?.lon]);
+  useEffect(() => {
+    if (look && look.length > 0) show(look);
+  }, [look]);
 
   // Leaflet adds classes of its own to the map's element, so its className must not change.
   return (

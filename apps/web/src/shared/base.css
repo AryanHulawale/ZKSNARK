@@ -216,3 +216,11 @@ code {
     stroke-dashoffset: 0;
   }
 }
+
+/* Dark ink on white paper, whatever the screen shows. */
+@media print {
+  :root,
+  :root[data-theme] {
+    color-scheme: light;
+  }
+}

@@ -10,17 +10,40 @@ import { FOUND } from "../apps/web/src/home/found.ts";
 import { HALL, HALL_AT, inHall, keptOn, placeAt, PLAN } from "../apps/web/src/home/plan.ts";
 import { screenPath } from "../apps/web/src/paths.ts";
 import { find } from "../apps/web/src/shell/find.ts";
-import { clock, duration, momentsText, plural, sizeText, spanText } from "../apps/web/src/shared/format.ts";
+import { clock, duration, lasting, momentsText, plural, sizeText, spanText } from "../apps/web/src/shared/format.ts";
 import { kindOf, matching } from "../apps/web/src/shared/auditFilter.ts";
 import { entryText, isAlarming, onRecordText } from "../apps/web/src/shared/auditText.ts";
 import type { AuditEntry } from "../packages/core/src/audit.ts";
-import { KEEP_SECONDS } from "../packages/core/src/keeping.ts";
+import { keepingFor } from "../packages/core/src/keeping.ts";
+import { patiently } from "../packages/core/src/patience.ts";
 import type { LoggedJson, LogReading } from "../packages/core/src/log.ts";
-import { LANGUAGES, NOTICE } from "../apps/web/src/phone/noticeText.ts";
-import { csvOf, fileNameOf, sheetOf } from "../apps/web/src/verifier/sheet.ts";
+import { LANGUAGES, noticeItems } from "../apps/web/src/phone/noticeText.ts";
+import { joined } from "../apps/web/src/verifier/older.ts";
+import { csvOf, endedWith, fileNameOf, sheetOf, wasThere } from "../apps/web/src/verifier/sheet.ts";
+import { windowOf } from "../apps/web/src/verifier/times.ts";
+import type { ResultJson } from "../packages/core/src/wire.ts";
 import { whyDenied } from "../apps/web/src/shared/answerText.ts";
 import type { Assurance } from "../packages/core/src/integrity.ts";
 import { DAY } from "./helpers.ts";
+
+test("asked to wait, a page waits as long as it is told and asks again, but not for ever", async () => {
+  const waits: number[] = [];
+  const wait = async (ms: number) => void waits.push(ms);
+  const answers = (...list: [number, string?][]) => {
+    let i = 0;
+    return async () => {
+      const [status, after] = list[Math.min(i++, list.length - 1)];
+      return new Response(null, { status, headers: after ? { "retry-after": after } : {} });
+    };
+  };
+  assert.equal((await patiently(answers([200]), { wait })).status, 200);
+  assert.deepEqual(waits, []);
+  assert.equal((await patiently(answers([429, "3"], [429], [409]), { wait })).status, 409);
+  assert.deepEqual(waits.map((ms) => Math.floor(ms / 1000)), [3, 1]);
+  waits.length = 0;
+  assert.equal((await patiently(answers([429, "9999"]), { wait, times: 3 })).status, 429);
+  assert.deepEqual(waits.map((ms) => Math.floor(ms / 1000)), [30, 30]);
+});
 
 test("every way of writing a screen's address is the same screen", () => {
   for (const address of ["/admin", "/admin/", "/admin.html", "/Admin", "/admin//"]) assert.equal(screenPath(address), "/admin", address);
@@ -61,23 +84,27 @@ test("sizes and times are said the same way everywhere", () => {
 });
 
 test("the notice says the same in every language, with the times the server really keeps things", () => {
-  const [english, ...others] = LANGUAGES.map(([code]) => NOTICE[code]);
-  for (const words of others) {
-    assert.equal(words.items.length, english.items.length);
-    assert.ok(words.items.every(([name, text]) => name && text));
-  }
   const numbers = (text: string) => text.match(/\d+/g)?.map(Number) ?? [];
-  for (const { items } of [english, ...others]) {
-    items.forEach(([name, text], i) => assert.deepEqual(numbers(text), numbers(english.items[i][1]), name));
+  for (const [keeping, expected] of [
+    [keepingFor(), [[10], [24], [2, 1]]],
+    [keepingFor({ phoneDays: 3, keepDays: 60 }), [[10], [3], [4, 60]]],
+  ] as const) {
+    const [english, ...others] = LANGUAGES.map(([code]) => noticeItems(code, keeping));
+    for (const items of others) {
+      assert.equal(items.length, english.length);
+      assert.ok(items.every(([name, text]) => name && text));
+      items.forEach(([name, text], i) => assert.deepEqual(numbers(text), numbers(english[i][1]), name));
+    }
+    const [recorded, stays, , kept] = english.map(([, text]) => numbers(text));
+    assert.deepEqual([recorded, stays, kept], expected);
   }
-  const [recorded, stays, , kept] = english.items.map(([, text]) => numbers(text));
-  assert.deepEqual([recorded, stays, kept], [[10], [24], [KEEP_SECONDS.batches / DAY, KEEP_SECONDS.answers / (365 * DAY)]]);
+  assert.deepEqual([1, 3, 365, 730].map((days) => lasting(days * DAY)), ["24 hours", "3 days", "a year", "2 years"]);
 });
 
 test("an attendance sheet says who proved it, and who can't be counted as there", () => {
   const zone = { lat: 18.922, lon: 72.835, radiusMetres: 100 };
   const wider = { lat: 18.922, lon: 72.835, radiusMetres: 1000 };
-  const answer = (state: string, answeredZone: object | null = null) => ({ state, answeredZone, assurance: state === "proved" ? { level: "high", score: 100 } : null });
+  const answer = (state: string, answeredZone: object | null = null) => ({ state, answeredZone, expiresAt: 1_766_304_300, assurance: state === "proved" ? { level: "high", score: 100 } : null });
   const round = {
     id: "r", zoneName: "Library", zone, purpose: "Attendance", parts: 1, tStart: 1_766_300_000, tEnd: 1_766_303_599, takenAt: 1_766_303_700,
     asked: [
@@ -100,15 +127,38 @@ test("an attendance sheet says who proved it, and who can't be counted as there"
   ], "nobody counts as there, or as turned away, before this browser has checked the answer itself");
   assert.equal(rows[2].wider, wider);
 
-  const [head, ...lines] = csvOf(round, rows, (r) => `${r.mark}, said "plainly"`).trim().split("\r\n");
-  assert.equal(head, "Name,Phone,Result,Zone,From,To,For,Rating");
+  const [head, ...lines] = csvOf([{ round, rows }], []).trim().split("\r\n");
+  assert.equal(head, "Name,Number,Group,Phone,Result,Detail,By hand,Why,Zone,From,To,For,Note,Rating,Question");
   assert.equal(lines.length, 10);
-  assert.match(lines[0], /^Asha,a,"present, said ""plainly""",Library,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,Attendance,High 100$/);
-  assert.match(lines[1], /^'=cmd\(\),b,/, "a spreadsheet would run it as a formula");
+  assert.match(lines[0], /^Asha,,,a,Present,,,,Library,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,Attendance,,High 100,1$/);
+  assert.match(lines[1], /^'=cmd\(\),,,b,No proof,/, "a spreadsheet would run it as a formula");
+  assert.match(lines[4], /,Not asked,The organisation's questions .* used up\.,/);
 
   // The file is named for the same day as its rows, also just after midnight.
   const late = { ...round, zoneName: "Hall B, 2nd floor", tEnd: new Date(2026, 11, 24, 0, 39).getTime() / 1000 };
   assert.equal(fileNameOf(late), "attendance-hall-b-2nd-floor-2026-12-24.csv");
+});
+
+test("a mark set by hand has its own columns, and only an answer that is final is kept", () => {
+  const zone = { lat: 18.922, lon: 72.835, radiusMetres: 100 };
+  const byHand = { mark: "present", why: 'Seen by "Dev"', at: 5 } as const;
+  const asked = [
+    { deviceId: "a", name: "Asha", number: "7", group: "Day", queryId: "1", ended: { mark: "no-proof", detail: "" }, byHand },
+    { deviceId: "b", name: "Bilal", queryId: "2", ended: { mark: "denied", detail: "The proof holds, but it doesn't count.", level: "low", score: 0 } },
+  ] as const;
+  const round = { id: "r", zoneName: "Library", zone, purpose: "Visit", note: "Job 12", parts: 1, tStart: 0, tEnd: 60, takenAt: 70, asked: [...asked] };
+  const rows = sheetOf(round, new Map(), {}, { a: "Somebody else" });
+  assert.deepEqual(rows.map((r) => [r.name, r.mark, wasThere(r)]), [["Asha", "no-proof", true], ["Bilal", "denied", false]], "the name they had then, not of who has the phone now");
+  const lines = csvOf([{ round, rows }], []).trim().split("\r\n");
+  assert.match(lines[1], /^Asha,7,Day,a,No proof,,Present,"Seen by ""Dev""",Library,.*,Visit,Job 12,,1$/);
+  assert.match(lines[2], /^Bilal,,,b,Denied,"The proof holds, but it doesn't count\.",,,Library,.*,Low 0,2$/);
+
+  const answer = (given: object) => ({ queryId: "1", state: "proved", answeredZone: zone, proofs: [{}], assurance: { level: "high", score: 100 }, ...given }) as any;
+  assert.deepEqual(endedWith(answer({}), { state: "valid" }, zone, []), { mark: "present", detail: "", level: "high", score: 100 });
+  assert.deepEqual(endedWith(answer({ state: "no-proof", proofs: null, assurance: null, answeredZone: null }), undefined, zone, []), { mark: "no-proof", detail: "" });
+  assert.equal(endedWith(answer({ state: "waiting", proofs: null }), undefined, zone, []), undefined);
+  for (const check of [undefined, { state: "checking" }, { state: "invalid", reason: "Not checked.", again: true }] as const) assert.equal(endedWith(answer({}), check, zone, []), undefined);
+  assert.deepEqual(endedWith(answer({}), { state: "invalid", reason: "The proof doesn't verify." }, zone, [])?.mark, "not-valid");
 });
 
 test("a proof that doesn't count says what it was that told against it", () => {
@@ -175,7 +225,7 @@ test("the Go to box finds a screen by the start of its name before anything else
 
 test("the admin sees at a glance how each verifier stands", () => {
   const now = 1_766_300_000;
-  const account = { verifierId: "desk", name: "Desk", organisation: "College", publicKey: "key-1" };
+  const account = { verifierId: "desk", name: "Desk", organisation: "College", publicKey: "key-1", closedAt: null };
   const approved = { verifierId: "desk", name: "Desk", organisation: "College", purposes: ["Attendance"], publicKey: "key-1", expiresAt: now + DAY };
   assert.equal(standsAs({ ...account, publicKey: null }, undefined, undefined, now), "no-key");
   assert.equal(standsAs(account, undefined, undefined, now), "waiting");
@@ -186,6 +236,9 @@ test("the admin sees at a glance how each verifier stands", () => {
   assert.equal(standsAs({ ...account, publicKey: "key-2" }, approved, approved, now), "new-key");
   assert.equal(standsAs({ ...account, publicKey: "key-2" }, approved, approved, now + 2 * DAY), "new-key", "which matters more than that it ran out");
   assert.equal(standsAs(account, undefined, approved, now), "stopping");
+  const closed = { ...account, closedAt: now };
+  assert.deepEqual([standsAs(closed, undefined, undefined, now), standsAs(closed, approved, approved, now), standsAs(closed, undefined, approved, now)], ["closed", "closed", "stopping"]);
+  assert.equal(waitingFor([closed], []), 0, "nothing to approve about a closed one");
   // Only a key that nobody approved yet, or another one than was approved, waits for the admin.
   assert.equal(waitingFor([account, { ...account, verifierId: "gate", publicKey: null }], []), 1);
   assert.equal(waitingFor([account], [approved]), 0);
@@ -274,4 +327,25 @@ test("the speed test calls a device what its owner calls it", () => {
   assert.equal(deviceName({ model: "Pixel 8", platform: "Android", platformVersion: "15.0.0", fullVersionList: chrome }, 9), "Pixel 8, Android 15, Google Chrome 159, 9 threads");
   assert.equal(deviceName({ platform: "macOS", platformVersion: "15.1.0" }, 8), "macOS 15.1, 8 threads");
   assert.equal(deviceName({ platform: "Linux", platformVersion: "" }, 8), "Linux, 8 threads");
+});
+
+test("older answers stay under the newest ones, and a deleted one doesn't", () => {
+  const list = (...ids: number[]) => ids.map((n) => ({ queryId: `q${n}`, issuedAt: n }) as ResultJson);
+  const ids = (results: ResultJson[]) => results.map((r) => r.issuedAt);
+  assert.deepEqual(ids(joined(list(5, 4), null, true)), [5, 4]);
+  assert.deepEqual(ids(joined(list(6, 5), list(5, 4), true)), [6, 5, 4], "the one that a new question pushed off the page");
+  assert.deepEqual(ids(joined(list(6, 5), list(5, 4, 3, 2), true)), [6, 5, 4, 3, 2]);
+  assert.deepEqual(ids(joined(list(6, 3), list(6, 5, 3, 2), true)), [6, 3, 2]);
+  assert.deepEqual(ids(joined(list(6, 5), list(5, 4), false)), [6, 5], "the server says that these are all");
+});
+
+test("a question is about the last minutes, or a time that phones can still remember", () => {
+  const now = Math.floor(new Date(2026, 11, 30, 12).getTime() / 1000);
+  assert.deepEqual(windowOf({ span: "15", from: "", to: "" }, now, DAY), { tStart: now - 899, tEnd: now });
+  const own = (from: string, to: string, back?: number) => windowOf({ span: "custom", from, to }, now, back);
+  assert.deepEqual(own("2026-12-30T09:00", "2026-12-30T10:00", DAY), { tStart: now - 3 * 3600, tEnd: now - 2 * 3600 });
+  assert.match(own("", "2026-12-30T10:00") as string, /both/);
+  assert.match(own("2026-12-30T10:00", "2026-12-30T09:00") as string, /after the end/);
+  assert.match(own("2026-12-29T09:00", "2026-12-29T12:00", DAY) as string, /forget their readings after 24 hours/);
+  assert.deepEqual(own("2026-12-29T09:00", "2026-12-29T12:01", DAY), { tStart: now - 27 * 3600, tEnd: now - DAY + 60 }, "a phone still has the end of it");
 });

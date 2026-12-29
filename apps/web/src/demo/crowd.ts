@@ -1,4 +1,4 @@
-// The demo's phones: ten of the same app as the Phone screen runs, each with a key and a
+// A demo's phones: a few of the same app as the Phone screen runs, each with a key and a
 // memory of its own in this page, gone when it closes.
 
 import { keysFromPair } from "#core/device.ts";
@@ -6,28 +6,30 @@ import type { Shape } from "#core/geo.ts";
 import { ownMessage, type OwnRequest } from "#core/protocol.ts";
 import { PhoneEngine } from "../phone/engine.ts";
 import { ownRequest } from "../phone/ownRequest.ts";
+import { capital } from "../shared/format.ts";
 import { memoryStorage, openStorage } from "../shared/storage.ts";
 import { serverNow } from "../shared/time.ts";
-import { BEEN_SECONDS, PEOPLE, placeOf, VERIFIER_ID, type Person } from "./story.ts";
+import type { Person, Scene } from "./scenes.ts";
+import { BEEN_SECONDS, placeOf } from "./story.ts";
 
 export type CrowdPhone = { person: Person; engine: PhoneEngine; deviceId: string };
 
 // The keys of the demo's phones that the server still has. They outlast the page only so
-// that the phones can be erased there once they are off: the college's list would fill with
+// that the phones can be erased there once they are off: the verifier's list would fill with
 // dead phones otherwise.
 const keep = openStorage("queryguard-demo");
 const PHONES = "phones";
 
-export async function switchOn(hall: Shape): Promise<CrowdPhone[]> {
+export async function switchOn({ people, verifierId, inner: { the } }: Scene, inner: Shape): Promise<CrowdPhone[]> {
   await eraseOld();
-  const phones = PEOPLE.map((person) => {
+  const phones = people.map((person) => {
     const memory = memoryStorage();
-    const [lat, lon] = placeOf(hall, person);
-    const before = placeOf(hall, person, "before");
+    const [lat, lon] = placeOf(inner, person);
+    const before = placeOf(inner, person, "before");
     const engine = new PhoneEngine({
       keep: memory,
       settings: { simulated: { lat, lon }, counted: true },
-      been: { seconds: BEEN_SECONDS, from: person.fakes ? { lat: before[0], lon: before[1] } : undefined },
+      been: { seconds: BEEN_SECONDS, from: person.before ? { lat: before[0], lon: before[1] } : undefined },
     });
     return { person, engine, memory, at: { lat, lon } };
   });
@@ -38,8 +40,8 @@ export async function switchOn(hall: Shape): Promise<CrowdPhone[]> {
       phones.map(async ({ person, engine, at }) => {
         const { deviceId, problem } = engine.getSnapshot();
         if (!deviceId) throw new Error(problem ?? "A phone didn't start.");
-        if (person.hidesHall) await engine.addPrivatePlace("The hall", at);
-        await engine.setConsent(VERIFIER_ID, true);
+        if (person.hides) await engine.addPrivatePlace(capital(the), at);
+        await engine.setConsent(verifierId, true);
         await engine.checkNow(); // by the end of it the phone has the rules, and the server its choices
         const now = engine.getSnapshot();
         if (!now.rules.registry || now.unsent > 0) throw new Error(now.problem ?? now.notice ?? `${person.name}'s phone didn't get through to the server.`);

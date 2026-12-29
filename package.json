@@ -5,7 +5,7 @@
   "description": "Privacy-preserving spatial verification with zero-knowledge proofs and QueryGuard",
   "type": "module",
   "engines": {
-    "node": ">=23.6"
+    "node": ">=24"
   },
   "imports": {
     "#core/*": "./packages/core/src/*",
@@ -16,7 +16,8 @@
     "build:vercel": "node --disable-warning=ExperimentalWarning scripts/vercel.ts",
     "preview:vercel": "node --disable-warning=ExperimentalWarning scripts/previewVercel.ts",
     "bench": "node scripts/bench.ts",
-    "pretest": "node scripts/build.ts --if-missing",
+    "load": "node --disable-warning=ExperimentalWarning scripts/load.ts",
+    "pretest": "node scripts/build.ts",
     "test": "node --disable-warning=CIRCOMLIBJS_BN128 --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p apps/web",
     "lab": "python sim/run.py && python sim/figures.py && python sim/report_figures.py",
@@ -24,6 +25,8 @@
     "api": "node --disable-warning=ExperimentalWarning apps/api/src/main.ts",
     "admin": "node --disable-warning=ExperimentalWarning scripts/admin.ts",
     "verifier": "node --disable-warning=ExperimentalWarning scripts/verifier.ts",
+    "backup": "node --disable-warning=ExperimentalWarning scripts/backup.ts",
+    "restore": "node --disable-warning=ExperimentalWarning scripts/backup.ts restore",
     "check": "node --disable-warning=ExperimentalWarning scripts/check.ts",
     "dev": "node node_modules/vite/bin/vite.js --config apps/web/vite.config.ts",
     "dev:web": "npm run dev",
@@ -36,10 +39,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "circom2": "^0.2.23",
-    "circomlib": "^2.0.5",
     "circomlibjs": "^0.2.0",
-    "snarkjs": "^0.8.1",
     "typescript": "^5.9.3",
     "vite": "^8.4.5"
   },
@@ -47,9 +47,12 @@
     "@fastify/static": "^11.0.0",
     "@fontsource-variable/overpass": "^5.3.1",
     "@fontsource-variable/overpass-mono": "^5.3.1",
+    "circom2": "^0.2.23",
+    "circomlib": "^2.0.5",
     "fastify": "^5.12.10",
     "leaflet": "^1.9.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "snarkjs": "^0.8.1"
   }
 }

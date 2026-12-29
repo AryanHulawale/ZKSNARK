@@ -6,7 +6,9 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { clientFile } from "../../scripts/client.ts";
 import { queryGuardServer, serverPort } from "./devServer.ts";
+import { squeeze } from "./squeeze.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -15,7 +17,7 @@ export default defineConfig(async ({ command, isPreview }) => {
   const server = command === "serve" && !isPreview ? { target: `http://127.0.0.1:${await serverPort()}`, xfwd: true } : undefined;
   return {
     root: HERE,
-    plugins: [react(), queryGuardServer()],
+    plugins: [react(), queryGuardServer(), clientFile(), process.env.VITE_HOSTED ? undefined : squeeze()],
     server: { port: 5173, proxy: server && { "/api": server, "/circuit": server } },
     build: {
       outDir: "dist",

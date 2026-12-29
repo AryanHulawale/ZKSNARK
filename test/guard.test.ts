@@ -331,7 +331,8 @@ test("what everybody was told is judged by all of their answers, and each organi
   const { guard, desk, rival } = await world({ policy: { pooledMetres: 0 } });
   await answer(guard, await ask(desk, ward, T0), "yes");
   await answer(guard, await ask(rival, site, T0 + 60), "yes");
-  assert.equal(guard.placingByAll(), guard.placing("Rival"));
+  const [all, rivals] = [guard.placingByAll(), guard.placing("Rival")];
+  assert.ok(Math.abs(all / rivals - 1) < 1e-4, `${all} and ${rivals}: the same but for which zone the map is centred on`);
   assert.ok(guard.placingByAll() < guard.placing("Site A") / 10);
 });
 

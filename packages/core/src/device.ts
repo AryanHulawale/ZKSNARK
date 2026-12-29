@@ -24,9 +24,10 @@ export type DeviceKeys = {
 const encode = (text: string) => new TextEncoder().encode(text);
 
 // A new key pair. The private key is non-extractable: page code can sign with it but
-// never read it out, even from IndexedDB.
-export function generateDeviceKeyPair(): Promise<CryptoKeyPair> {
-  return crypto.subtle.generateKey(KEY, false, ["sign", "verify"]);
+// never read it out, even from IndexedDB. Only the admin's is made to be copied, for its
+// recovery file, and is changed for one like the others after that.
+export function generateDeviceKeyPair(copyable = false): Promise<CryptoKeyPair> {
+  return crypto.subtle.generateKey(KEY, copyable, ["sign", "verify"]);
 }
 
 // The device identity for a key pair, new or loaded from storage.

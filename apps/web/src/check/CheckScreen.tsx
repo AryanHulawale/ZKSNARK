@@ -1,7 +1,7 @@
 // Checks a receipt: one answer in a file, with everything it takes to tell that nobody
 // changed it. All of it happens in this browser; the file isn't sent anywhere.
 
-import { useEffect, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { circuitFingerprint } from "#core/device.ts";
 import type { LogJson, SignedHead } from "#core/log.ts";
 import { checkReceipt, readReceipt, type Receipt, type ReceiptVerdict } from "#core/receipt.ts";
@@ -10,9 +10,9 @@ import { Assurance } from "../shared/Assurance.tsx";
 import { onRecordText, ORDER_UNSHOWN } from "../shared/auditText.ts";
 import { Copyable } from "../shared/Copyable.tsx";
 import { Fingerprint } from "../shared/Fingerprint.tsx";
+import { FileBox, openFile, Pick, useDrop } from "../shared/FilePick.tsx";
 import { clock, day, sentence } from "../shared/format.ts";
 import { describe, get } from "../shared/http.ts";
-import { Icon } from "../shared/Icon.tsx";
 import { verifyProof } from "../shared/proofs.ts";
 import { Seal } from "../shared/Seal.tsx";
 import { needSecurePage } from "../shared/storage.ts";
@@ -21,13 +21,14 @@ import { Badge, Card, Note, PageHead } from "../shared/ui.tsx";
 import { logNow, type LogNow } from "./logNow.ts";
 import "./check.css";
 
+const RECEIPTS = ".json,application/json";
+
 type Checked = { receipt: Receipt; verdict: ReceiptVerdict };
 
 export function CheckScreen() {
   const [checked, setChecked] = useState<Checked | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [over, setOver] = useState(false); // a file is held over the page
 
   async function open(text: string) {
     setChecked(null);
@@ -45,66 +46,32 @@ export function CheckScreen() {
     }
   }
 
-  const take = (file: File | undefined) => {
-    if (!file) return;
-    void file.text().then(open, () => {
-      setChecked(null);
-      setProblem(`${file.name} can't be read. It may have been moved or deleted.`);
-    });
-  };
-  function drop(event: DragEvent) {
-    event.preventDefault();
-    setOver(false);
-    take(event.dataTransfer.files[0]);
-  }
+  const take = (file: File) =>
+    void openFile(file).then(
+      ({ text }) => open(text),
+      (error: Error) => {
+        setChecked(null);
+        setProblem(error.message);
+      },
+    );
+  const drop = useDrop(take);
 
   return (
-    <main
-      className="page"
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={drop}
-    >
-      <PageHead title="Check a receipt" actions={checked && <Pick className="button secondary" onTake={take}>Check another</Pick>}>
+    <main className="page" {...drop.on}>
+      <PageHead title="Check a receipt" actions={checked && <Pick className="button secondary" accept={RECEIPTS} onTake={take}>Check another</Pick>}>
         A receipt is an answer that a verifier saved as a file. This works out again whether the phone really proved it, and whether anything in it was
         changed since.
       </PageHead>
       {!checked && (
-        <Pick className={over ? "receipt-box over" : "receipt-box"} onTake={take}>
-          <span className="empty-mark">{busy ? <span className="spinner" /> : <Icon name="receipt" size={22} />}</span>
-          <strong>{busy ? "Checking…" : "Open a receipt"}</strong>
-          <span className="button">Choose a file</span>
-          <span className="quiet small">
-            <span className="with-mouse">Or drop it here. </span>It is checked in this browser, and isn't sent anywhere.
-          </span>
-        </Pick>
+        <FileBox icon="receipt" title={busy ? "Checking…" : "Open a receipt"} accept={RECEIPTS} busy={busy} over={drop.over} onTake={take}>
+          It is checked in this browser, and isn't sent anywhere.
+        </FileBox>
       )}
       <div className="check-found" aria-live="polite">
         {problem && <Note tone="bad">{problem}</Note>}
         {checked && (checked.verdict.valid ? <Holds receipt={checked.receipt} verdict={checked.verdict} /> : <Fails reason={checked.verdict.reason} />)}
       </div>
     </main>
-  );
-}
-
-// A button that opens the browser's file window.
-function Pick({ className, onTake, children }: { className: string; onTake: (file: File | undefined) => void; children: ReactNode }) {
-  return (
-    <label className={`pick ${className}`}>
-      <input
-        className="visually-hidden"
-        type="file"
-        accept=".json,application/json"
-        onChange={(e) => {
-          onTake(e.target.files?.[0]);
-          e.target.value = ""; // the same file can be picked again
-        }}
-      />
-      {children}
-    </label>
   );
 }
 

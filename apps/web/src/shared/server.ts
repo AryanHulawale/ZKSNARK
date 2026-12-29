@@ -9,6 +9,9 @@ export type ServerState = { up: boolean | null; back: number }; // up: null unti
 // Whether this page is open on the computer the server runs on.
 export const onThisComputer = () => !hosted && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
+// Opened by an address on the same network, as a phone does that scanned the code for it.
+export const onThisNetwork = () => /^[\d.]+$|^\[|\.local$/.test(location.hostname);
+
 // Whether this page can show another device the way in.
 export const canInvite = () => hosted || onThisComputer();
 

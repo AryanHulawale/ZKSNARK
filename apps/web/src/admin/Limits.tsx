@@ -1,42 +1,31 @@
-// The limits QueryGuard applies on every phone.
+// The limits QueryGuard applies on every phone, how long things are kept, and who runs this.
 
 import type { ReactNode } from "react";
-import { snapZones, type Draft } from "#core/draft.ts";
+import { snapZones, within, type Draft } from "#core/draft.ts";
 import { sameShape } from "#core/geo.ts";
-import { GRID_STEPS, POLICY_BOUNDS, type Policy, type Refusals } from "#core/registry.ts";
+import { ABOUT_LENGTH, fullPolicy, GRID_STEPS, POLICY_BOUNDS, type About, type Policy, type Refusals } from "#core/registry.ts";
+import { Link } from "../router.tsx";
+import { gridText, POLICY_NAMES } from "../shared/changes.ts";
 import { Hint } from "../shared/Hint.tsx";
 import { NumberField } from "../shared/NumberField.tsx";
 import { Segmented } from "../shared/Segmented.tsx";
 import { Card, PageHead } from "../shared/ui.tsx";
-
-export const POLICY_NAMES: Record<keyof Policy, string> = {
-  gridStep: "Grid spacing",
-  minRadiusMetres: "Smallest zone",
-  budget: "Questions a day",
-  narrowestMetres: "Closest placing",
-  pooledMetres: "All together",
-  refusals: "Refusals",
-};
-
-const METRES_PER_DEGREE = 111_000; // of latitude
-export const gridText = (step: number) => `${step / 1e6}°, about ${Math.round((step / 1e6) * METRES_PER_DEGREE)} m`;
 
 const REFUSALS = [
   ["explained", "Say why"],
   ["uniform", "Read as no proof"],
 ] as const;
 
+const LATE = [
+  ["refuse", "Refuse them"],
+  ["take", "Take them, marked"],
+] as const;
+
 export function Limits({ draft, onChange }: { draft: Draft; onChange: (patch: Partial<Draft>) => void }) {
-  const { policy, zones } = draft;
-  // The closest placing can't be wider than the smallest zone, nor the one for everybody
-  // together wider than the one for each, so lowering one lowers those below it.
-  const set = (patch: Partial<Policy>) => {
-    const next = { ...policy, ...patch };
-    next.narrowestMetres = Math.min(next.narrowestMetres, next.minRadiusMetres);
-    next.pooledMetres = Math.min(next.pooledMetres, next.narrowestMetres);
-    onChange({ policy: next });
-  };
-  const whole = (field: "minRadiusMetres" | "budget" | "narrowestMetres", min: number, max: number) => (
+  const { zones } = draft;
+  const policy = fullPolicy(draft.policy);
+  const set = (patch: Partial<Policy>) => onChange({ policy: within({ ...policy, ...patch }) });
+  const whole = (field: "minRadiusMetres" | "budget" | "narrowestMetres" | "keepDays" | "phoneDays", min: number, max: number) => (
     <NumberField
       id={field}
       value={policy[field]}
@@ -54,7 +43,16 @@ export function Limits({ draft, onChange }: { draft: Draft; onChange: (patch: Pa
 
   return (
     <main className="page limits">
-      <PageHead title="Limits">Every phone applies these itself, so a server or a verifier can't get around them.</PageHead>
+      <PageHead
+        title="Limits"
+        actions={
+          <Link className="button secondary" to="/industries">
+            Fill in an industry's
+          </Link>
+        }
+      >
+        Every phone applies these itself, so a server or a verifier can't get around them.
+      </PageHead>
       <div className="stack">
         <Card title="What one organisation can learn" flush>
           <div className="rows">
@@ -137,14 +135,91 @@ export function Limits({ draft, onChange }: { draft: Draft; onChange: (patch: Pa
             </Limit>
           </div>
         </Card>
+        <Card title="How long things are kept" flush>
+          <div className="rows">
+            <Limit field="phoneDays" unit={policy.phoneDays === 1 ? "day" : "days"} text="How far back a question can reach. Where a phone was stays on that phone, and is deleted after this.">
+              {whole("phoneDays", POLICY_BOUNDS.phoneDays.min, POLICY_BOUNDS.phoneDays.max)}
+            </Limit>
+            <Limit
+              field="keepDays"
+              unit="days"
+              text="Who asked what, and what came of it, on the server. After this only an entry that names no phone stays in the log."
+              hint="Pick the shortest time that does the job. The answers that are there already go by a new number too. A verifier can save an answer's receipt, which it then keeps itself."
+            >
+              {whole("keepDays", POLICY_BOUNDS.keepDays.min, POLICY_BOUNDS.keepDays.max)}
+            </Limit>
+          </div>
+        </Card>
+        <Card title="Where there is no signal" flush>
+          <div className="rows">
+            <Limit
+              field="acceptLate"
+              text={
+                policy.acceptLate
+                  ? `A phone that was out of touch can still prove where it was, up to ${policy.phoneDays === 1 ? "a day" : `${policy.phoneDays} days`} back. Such an answer says that it was late, and counts only with a fresh fix.`
+                  : "A phone that was out of touch can prove where it was in the last 45 minutes, and nothing older."
+              }
+              hint="Whoever gets a phone's records long after they were made can't tell whether they were made up in the meantime. That is why late ones rate Medium at best."
+            >
+              <Segmented
+                label={POLICY_NAMES.acceptLate}
+                name="acceptLate"
+                value={policy.acceptLate ? "take" : "refuse"}
+                options={LATE}
+                onChange={(choice) => set({ acceptLate: choice === "take" })}
+              />
+            </Limit>
+          </div>
+        </Card>
+        <WhoRunsThis about={draft.about} onChange={(about) => onChange({ about })} />
       </div>
     </main>
   );
 }
 
+const NOBODY: About = { name: "", contact: "" };
+
+// The phones' owners read this before their phone records anything, and any time after.
+function WhoRunsThis({ about = NOBODY, onChange }: { about?: About; onChange: (about: About | undefined) => void }) {
+  const set = (patch: Partial<About>) => {
+    const { name, contact, notice } = { ...about, ...patch };
+    onChange(name || contact || notice ? { name, contact, ...(notice && { notice }) } : undefined);
+  };
+  return (
+    <Card title="Who runs this" about="Every phone shows this to its owner before it records anything.">
+      <div className="field">
+        <label htmlFor="about-name">Name of the organisation</label>
+        <input id="about-name" type="text" autoComplete="organization" maxLength={ABOUT_LENGTH.name} value={about.name} onChange={(e) => set({ name: e.target.value })} />
+      </div>
+      <div className="field">
+        <label htmlFor="about-contact">How to reach whoever answers for people's data</label>
+        <input id="about-contact" type="text" placeholder="An email address or a phone number" maxLength={ABOUT_LENGTH.contact} value={about.contact} onChange={(e) => set({ contact: e.target.value })} />
+      </div>
+      <div className="field">
+        <label htmlFor="about-notice">What else they should know (optional)</label>
+        <textarea
+          id="about-notice"
+          rows={4}
+          placeholder="What it is used for, who sees the answers, and what happens if someone doesn't want it"
+          maxLength={ABOUT_LENGTH.notice}
+          value={about.notice ?? ""}
+          onChange={(e) => set({ notice: e.target.value })}
+        />
+      </div>
+    </Card>
+  );
+}
+
+const LONG_NAMES: Partial<Record<keyof Policy, string>> = {
+  refusals: "What the verifier is told",
+  keepDays: "The server keeps answers for",
+  phoneDays: "Phones remember where they were for",
+  acceptLate: "Records that arrive late",
+};
+
 function Limit(props: { field: keyof Policy; unit?: string; text: string; hint?: string; under?: ReactNode; children: ReactNode }) {
   const { field, unit, text, hint, under, children } = props;
-  const name = field === "refusals" ? "What the verifier is told" : POLICY_NAMES[field];
+  const name = LONG_NAMES[field] ?? POLICY_NAMES[field];
   return (
     <div className="limit setting">
       <div>

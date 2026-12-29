@@ -70,5 +70,6 @@ test("when something breaks inside the server, the answer doesn't say what", asy
     throw new Error("disk full: C:/private/queryguard.db");
   };
   const { statusCode, body } = await buildApp({ server: broken }).inject({ url: "/api/registry" });
-  assert.deepEqual([statusCode, body], [500, '{"error":"internal"}']);
+  const { requestId, ...rest } = JSON.parse(body); // the id finds it in the server's own log
+  assert.deepEqual([statusCode, rest, /^[\w-]{8,}$/.test(requestId)], [500, { error: "internal" }, true]);
 });

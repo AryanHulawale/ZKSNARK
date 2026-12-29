@@ -8,8 +8,10 @@
 // Distance uses a local flat-earth (equirectangular) projection around the zone
 // centre: dy = dLat * kLat, dx = dLon * kLon, both in micrometres, where kLat and
 // kLon are the metres-per-degree factors at the centre's latitude (numerically
-// equal to micrometres per micro-degree). For zones up to a few km across the
-// error is well under 1%; the circuit uses exactly the same arithmetic.
+// equal to micrometres per micro-degree). For a circle of a few km the error is a few
+// metres, and for the largest one allowed, 50 km, well under 1%; the circuit uses exactly
+// the same arithmetic. A shape's edges are straight lines on that map and on any other of
+// its kind, so they lie where they are drawn however large it is.
 //
 // An area is a circle, or a convex shape with 3 to 8 corners. A shape is its circle, the
 // one around it, cut by a straight edge between each two corners: a point is inside if it
@@ -36,13 +38,14 @@ export type Zone = {
   kLat: bigint; // micrometres per micro-degree of latitude at the centre
   kLon: bigint; // micrometres per micro-degree of longitude at the centre
   r: bigint; // radius in micrometres
-  a: bigint[]; // how far north each edge goes, in centimetres
+  a: bigint[]; // how far north each edge goes, in centimetres, or in something coarser for a very large shape
   b: bigint[]; // how far west
   c: bigint[];
 };
 
 const EDGE_OFFSET = 1n << 21n; // keeps a and b from being negative
 const LIMIT_OFFSET = 1n << 68n; // and c
+const CENTIMETRE = 10_000n; // in micrometres
 
 const MICRO = 1_000_000;
 const LAT_OFFSET = 90_000_000n;
@@ -75,18 +78,24 @@ export function zoneFor(area: Shape): Zone {
   const [kLat, kLon] = [BigInt(Math.round(metresPerDegreeLat(phi))), BigInt(Math.round(metresPerDegreeLon(phi)))];
   const zone: Zone = { cLat: centre.lat, cLon: centre.lon, kLat, kLon, r: BigInt(Math.round(radiusMetres * MICRO)), a: [], b: [], c: [] };
   const placed = corners.map((corner) => offset(encodePoint(corner.lat, corner.lon), zone));
+  const edges = placed.map((from, i) => {
+    const to = placed[(i + 1) % placed.length];
+    return { from, north: to.y - from.y, west: from.x - to.x };
+  });
+  // Only an edge's direction counts, so any unit will do: the finest that all of them fit in.
+  let unit = CENTIMETRE;
+  while (edges.some(({ north, west }) => [north, -north, west, -west].some((far) => far >= unit * (EDGE_OFFSET - 1n)))) unit *= 2n;
+  const inUnits = (micrometres: bigint) => BigInt(Math.round(Number(micrometres) / Number(unit)));
   for (let i = 0; i < MAX_CORNERS; i += 1) {
     // An unused edge is all zeros: every point is on its inner side.
-    const [from, to] = i < placed.length ? [placed[i], placed[(i + 1) % placed.length]] : [{ x: 0n, y: 0n }, { x: 0n, y: 0n }];
-    const [north, west] = [centimetres(to.y - from.y), centimetres(from.x - to.x)];
+    const { from, ...edge } = edges[i] ?? { from: { x: 0n, y: 0n }, north: 0n, west: 0n };
+    const [north, west] = [inUnits(edge.north), inUnits(edge.west)];
     zone.a.push(north + EDGE_OFFSET);
     zone.b.push(west + EDGE_OFFSET);
     zone.c.push(north * from.x + west * from.y + LIMIT_OFFSET);
   }
   return zone;
 }
-
-const centimetres = (micrometres: bigint) => BigInt(Math.round(Number(micrometres) / 10_000));
 
 // How far east (x) and north (y) of the zone's centre a point is, in micrometres.
 function offset(p: Point, zone: Pick<Zone, "cLat" | "cLon" | "kLat" | "kLon">): { x: bigint; y: bigint } {
@@ -125,9 +134,21 @@ export function offsetMetres(from: { lat: number; lon: number }, to: { lat: numb
   return { x: (to.lon - from.lon) * metresPerDegreeLon(phi), y: (to.lat - from.lat) * metresPerDegreeLat(phi) };
 }
 
+// How far a circle reaches east (x) and north (y) on the flat map around `from`. A degree of
+// longitude is longer nearer the equator, so on another place's map a circle is an ellipse,
+// if only just: a 50 km one at the edge of a state is 1% wider.
+export function reachOn(from: Corner, circle: Circle): { x: number; y: number } {
+  const [here, there] = [(from.lat * Math.PI) / 180, (circle.lat * Math.PI) / 180];
+  return {
+    x: (circle.radiusMetres * metresPerDegreeLon(here)) / metresPerDegreeLon(there),
+    y: (circle.radiusMetres * metresPerDegreeLat(here)) / metresPerDegreeLat(there),
+  };
+}
+
 // ---------------- areas ----------------
 
 const FIT_SLACK_METRES = 0.5; // for rounding, well under GPS error
+const ROUNDED_DEGREE = 2e-5; // of a length: the circuit takes a degree in whole metres
 
 // The shape with these corners, given in any order. Whichever corners lie inside the
 // others, or on a line between two of them, are left out, so it never has a dent.
@@ -138,11 +159,12 @@ export function shapeWith(corners: readonly Corner[]): Shape {
   const middle = (values: number[]) => Math.round(((Math.min(...values) + Math.max(...values)) / 2) * MICRO) / MICRO;
   const centre = { lat: middle(hull.map((c) => c.lat)), lon: middle(hull.map((c) => c.lon)) };
   const farthest = Math.max(...placedAround(centre, hull).map(({ x, y }) => Math.hypot(x, y)));
-  return { ...centre, radiusMetres: Math.floor(farthest) + 1, corners: hull };
+  const spare = farthest > 5000 ? farthest * ROUNDED_DEGREE : 0; // under 10 cm in a smaller one
+  return { ...centre, radiusMetres: Math.floor(farthest + spare) + 1, corners: hull };
 }
 
 // The corners on the outside, anticlockwise from the westernmost (Andrew's monotone chain).
-function outline(corners: readonly Corner[]): Corner[] {
+export function outline(corners: readonly Corner[]): Corner[] {
   const micro = (degrees: number) => Math.round(degrees * MICRO);
   const points = corners.map((c) => ({ x: micro(c.lon), y: micro(c.lat) })).sort((p, q) => p.x - q.x || p.y - q.y);
   const half = (path: typeof points) => {
@@ -156,10 +178,10 @@ function outline(corners: readonly Corner[]): Corner[] {
   return [...half(points), ...half([...points].reverse())].map(({ x, y }) => ({ lat: y / MICRO, lon: x / MICRO }));
 }
 
-type Spot = { x: number; y: number };
+export type Spot = { x: number; y: number };
 
 // Positive if going from p to q to r turns left. Twice the area of the triangle between them.
-const turn = (p: Spot, q: Spot, r: Spot) => (q.x - p.x) * (r.y - q.y) - (q.y - p.y) * (r.x - q.x);
+export const turn = (p: Spot, q: Spot, r: Spot) => (q.x - p.x) * (r.y - q.y) - (q.y - p.y) * (r.x - q.x);
 
 // Each corner in metres east and north of a centre.
 export function placedAround(centre: Corner, corners: readonly Corner[]): Spot[] {
@@ -174,13 +196,39 @@ function depths(corners: Spot[], spot: Spot): number[] {
   });
 }
 
+const FAR_APART = 20_000; // m: a longer line looks bent on another kind of map
+
+// Points along an area's edge, in order, to draw it on any map the way the circuit measures
+// it. A map library's own circle, made for a round earth, is 28 m off at a radius of 5 km.
+export function edgeOf(area: Shape): Corner[] {
+  if (area.corners) {
+    return area.corners.flatMap((p, i) => {
+      const q = area.corners![(i + 1) % area.corners!.length];
+      const { x, y } = offsetMetres(p, q);
+      const steps = Math.ceil(Math.hypot(x, y) / FAR_APART);
+      return Array.from({ length: steps }, (_, n) => ({ lat: p.lat + ((q.lat - p.lat) * n) / steps, lon: p.lon + ((q.lon - p.lon) * n) / steps }));
+    });
+  }
+  const degree = offsetMetres(area, { lat: area.lat + 1, lon: area.lon + 1 });
+  return Array.from({ length: 180 }, (_, i) => {
+    const turn = (i * Math.PI) / 90;
+    return { lat: area.lat + (area.radiusMetres * Math.sin(turn)) / degree.y, lon: area.lon + (area.radiusMetres * Math.cos(turn)) / degree.x };
+  });
+}
+
 // Whether all of `inner` lies inside `outer`.
 export function contains(outer: Shape, inner: Shape): boolean {
   const corners = placedAround(outer, outer.corners ?? []);
-  // What must fit: each corner of a shape, or a circle's centre with its radius to spare.
+  // What must fit: each corner of a shape, or a circle's centre with its reach to spare.
   const parts = inner.corners ? placedAround(outer, inner.corners) : [offsetMetres(outer, inner)];
-  const margin = (inner.corners ? 0 : inner.radiusMetres) - FIT_SLACK_METRES;
-  return parts.every((p) => (corners.length ? depths(corners, p).every((d) => d >= margin) : Math.hypot(p.x, p.y) + margin <= outer.radiusMetres));
+  const reach = inner.corners ? { x: 0, y: 0 } : reachOn(outer, inner);
+  if (!corners.length) return parts.every((p) => Math.hypot(p.x, p.y) + Math.max(reach.x, reach.y) - FIT_SLACK_METRES <= outer.radiusMetres);
+  // How far a circle reaches towards each edge: straight across it.
+  const towards = corners.map((p, i) => {
+    const q = corners[(i + 1) % corners.length];
+    return Math.hypot(reach.x * (q.y - p.y), reach.y * (q.x - p.x)) / Math.hypot(q.x - p.x, q.y - p.y);
+  });
+  return parts.every((p) => depths(corners, p).every((d, i) => d >= towards[i] - FIT_SLACK_METRES));
 }
 
 // Only the area, without whatever else an object says about it.

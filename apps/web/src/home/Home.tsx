@@ -1,8 +1,10 @@
 // The start page: what QueryGuard is, tried on the page itself, and the way into the apps.
 
 import type { ReactNode } from "react";
+import { INDUSTRIES } from "../industries/list.ts";
 import { Link } from "../router.tsx";
 import { Icon, type IconName } from "../shared/Icon.tsx";
+import { LinkGrid } from "../shared/LinkGrid.tsx";
 import { Seal } from "../shared/Seal.tsx";
 import { canInvite } from "../shared/server.ts";
 import { Badge } from "../shared/ui.tsx";
@@ -22,6 +24,7 @@ import "./home.css";
 const SECTIONS = [
   ["how", "How it works"],
   ["apps", "Apps"],
+  ["industries", "Industries"],
   ["leaves", "What leaves the phone"],
   ["attacked", "Attack results"],
   ["limits", "Limits"],
@@ -83,6 +86,7 @@ export function Home() {
 
         <Steps />
         <Apps />
+        <Industries />
         <Leaves />
         <Attacked />
         <Limits />
@@ -219,21 +223,19 @@ function Apps() {
             );
           })}
       </ul>
-      <ul className="home-tools">
-        {screens
-          .filter((s) => s.group === "Tools")
-          .map((s) => (
-            <li key={s.to}>
-              <Link to={s.to}>
-                <Icon name={s.icon} />
-                <span>
-                  <strong>{s.name}</strong>
-                  <span className="sub">{s.what}</span>
-                </span>
-              </Link>
-            </li>
-          ))}
-      </ul>
+      <LinkGrid links={screens.filter((s) => s.group === "Tools")} />
+    </Section>
+  );
+}
+
+function Industries() {
+  return (
+    <Section
+      id="industries"
+      title="For any work that has a place"
+      intro="Wherever the question is whether somebody was there, at that time. Each of these has a demo to try and limits to start from."
+    >
+      <LinkGrid links={INDUSTRIES.map((i) => ({ ...i, to: `/industries/${i.id}` }))} />
     </Section>
   );
 }

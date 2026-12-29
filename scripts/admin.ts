@@ -6,6 +6,7 @@
 // the key their browser makes signs the registry from then on. Uses the API's database
 // (data/queryguard.db, or the file named by QG_DB).
 
+import { settingsOrExit } from "../apps/api/src/config.ts";
 import { openDatabase } from "../apps/api/src/database.ts";
 import { fingerprint } from "../packages/core/src/device.ts";
 import { Server } from "../packages/core/src/server.ts";
@@ -16,7 +17,7 @@ if (command !== "setup" || rest.length > 0) {
   process.exit(2);
 }
 
-const store = openDatabase();
+const store = openDatabase(settingsOrExit().database);
 const server = new Server({ now: () => Math.floor(Date.now() / 1000), store });
 const current = await server.authorizer();
 const code = await server.newSetupCode();

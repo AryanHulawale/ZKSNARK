@@ -16,6 +16,7 @@ import { verifyCommitment } from "../packages/core/src/commitment.ts";
 import { bareShape, shapeWith } from "../packages/core/src/geo.ts";
 import { QueryGuard } from "../packages/core/src/guard.ts";
 import { signHeadcount, type Headcount } from "../packages/core/src/headcount.ts";
+import { newCode, takeUp } from "../packages/core/src/invite.ts";
 import { checkLogged, follow, isRecorded, type LogJson, type OwnLogJson } from "../packages/core/src/log.ts";
 import { adminMessage, effectiveWindow, inboxMessage, queryFromJson, queryToJson, type OwnRequest, type QueryJson } from "../packages/core/src/protocol.ts";
 import { signRegistry, verifyRegistry, type RegisteredZone } from "../packages/core/src/registry.ts";
@@ -130,6 +131,39 @@ test("the circuit files the phone proves with are served, and nothing else from 
   for (const hidden of ["/circuit/geofence.r1cs", "/circuit/geofence.stamp", "/circuit/pot13_final.ptau", "/circuit/..%2Fgeofence.circom"]) {
     assert.equal((await call("GET", hidden)).status, 404, hidden);
   }
+});
+
+test("a verifier reads its older questions page by page, or those of a period", async () => {
+  const { call, siteA, askAbout } = await setup();
+  const phone = await phoneOnline(call);
+  await letAsk(call, phone);
+  const asked: string[] = [];
+  for (let i = 0; i < 5; i++) asked.unshift((await call("POST", "/api/queries", { token: siteA, body: await askAbout(phone.deviceId, { tStart: T0 - 3600 * (i + 1), tEnd: T0 - 3600 * (i + 1) + 600 }) })).body.queryId);
+  const list = async (query = "") => (await call("GET", `/api/queries${query}`, { token: siteA })).body as { queries: ResultJson[]; next: string | null };
+  const ids = (page: { queries: ResultJson[] }) => page.queries.map((q) => q.queryId);
+  const first = await list("?limit=2");
+  assert.deepEqual(ids(first), asked.slice(0, 2));
+  const second = await list(`?limit=2&before=${first.next}`);
+  assert.deepEqual(ids(second), asked.slice(2, 4));
+  const last = await list(`?limit=2&before=${second.next}`);
+  assert.deepEqual([ids(last), last.next], [asked.slice(4), null], "no more after that");
+  assert.deepEqual(ids(await list(`?from=${T0 - 7200}&to=${T0 - 7000}`)), [asked[3]]);
+  assert.deepEqual(ids(await list()), asked);
+  for (const wrong of ["?limit=0", "?limit=5000", "?before=x", "?from=-1", "?page=2"]) assert.equal((await call("GET", `/api/queries${wrong}`, { token: siteA })).status, 400, wrong);
+});
+
+test("the admin can close an account: its token stops working, and a new one opens it again", async () => {
+  const { call, admin, siteA, siteB } = await setup();
+  const close = () => admin("POST", "/api/admin/verifiers/site-a-security/close", {});
+  assert.equal((await call("POST", "/api/admin/verifiers/site-a-security/close", { body: {} })).status, 401);
+  assert.deepEqual((await close()).status, 200);
+  assert.equal((await call("GET", "/api/me", { token: siteA })).status, 401);
+  assert.equal((await call("GET", "/api/me", { token: siteB })).status, 200, "the others go on");
+  const accounts = (await admin("GET", "/api/admin/verifiers")).body.verifiers as { verifierId: string; closedAt: number | null }[];
+  assert.deepEqual(accounts.map((a) => [a.verifierId, a.closedAt]), [["site-a-security", T0], ["site-b-gate", null]]);
+  const { token } = (await admin("POST", "/api/admin/verifiers/site-a-security/token", {})).body;
+  assert.equal((await call("GET", "/api/me", { token })).status, 200);
+  assert.equal((await admin("POST", "/api/admin/verifiers/nobody-here/close", {})).status, 400);
 });
 
 // ---------------- phones ----------------
@@ -260,11 +294,17 @@ test("a verifier can ask about a phone only after the phone lets it", async () =
   assert.deepEqual([asked.body.state, asked.body.zone, asked.body.nonce, asked.body.proofs], ["waiting", circle, body.nonce, null]);
   assert.deepEqual((await call("GET", "/api/devices", { token: siteA })).body, {
     budget: 10,
-    devices: [{ deviceId: phone.deviceId, since: T0, used: 1, nextAt: null }],
+    devices: [{ deviceId: phone.deviceId, since: T0, used: 1, nextAt: null, invite: null }],
     registryVersion: 2,
   });
   const again = await call("POST", "/api/queries", { token: siteA, body });
   assert.deepEqual([again.status, again.body], [409, { ok: false, reason: "repeated" }]);
+
+  const invite = await takeUp(newCode(), phone.deviceId);
+  const [taken, wrong] = [await phone.consent("site-a-security", "grant", T0 + 1, invite), await phone.consent("site-a-security", "grant", T0 + 2, "Asha")];
+  assert.equal((await call("POST", "/api/consents", { body: taken })).status, 200);
+  assert.deepEqual((await call("POST", "/api/consents", { body: wrong })).body, { ok: false, reason: "bad-invite" });
+  assert.equal((await call("GET", "/api/devices", { token: siteA })).body.devices[0].invite, invite);
 });
 
 test("one verifier can't send another's signed question as its own", async () => {
@@ -306,7 +346,7 @@ test("malformed questions get 400, never a crash or a half-made question", async
   const bad: unknown[] = [
     { ...good, zone: { ...circle, lat: 91 } },
     { ...good, zone: { ...circle, radiusMetres: 0 } },
-    { ...good, zone: { ...circle, radiusMetres: 50_000 } },
+    { ...good, zone: { ...circle, radiusMetres: 1_000_001 } },
     { ...good, tStart: T0 - 60, tEnd: T0 - 600 },
     { ...good, tStart: "yesterday" },
     { ...good, tStart: T0 - 600.5 },
@@ -328,7 +368,7 @@ test("malformed questions get 400, never a crash or a half-made question", async
   for (const body of bad) {
     assert.equal((await call("POST", "/api/queries", { token: siteA, body })).status, 400, JSON.stringify(body));
   }
-  assert.deepEqual((await call("GET", "/api/queries", { token: siteA })).body, { queries: [] });
+  assert.deepEqual((await call("GET", "/api/queries", { token: siteA })).body, { queries: [], next: null });
   const notJson = await app.inject({ method: "POST", url: "/api/commitments", payload: "{not json", headers: { "content-type": "application/json" } });
   assert.equal(notJson.statusCode, 400);
 });
@@ -363,7 +403,7 @@ test("a verifier can't see or find another verifier's questions", async () => {
   const asked = await call("POST", "/api/queries", { token: siteA, body: await askAbout(phone.deviceId) });
   assert.equal((await call("GET", `/api/queries/${asked.body.queryId}`, { token: siteA })).status, 200);
   assert.equal((await call("GET", `/api/queries/${asked.body.queryId}`, { token: siteB })).status, 404);
-  assert.deepEqual((await call("GET", "/api/queries", { token: siteB })).body, { queries: [] });
+  assert.deepEqual((await call("GET", "/api/queries", { token: siteB })).body, { queries: [], next: null });
   assert.equal((await call("GET", "/api/queries/no-such-question", { token: siteA })).status, 404);
 });
 
@@ -664,7 +704,7 @@ test("the admin opens an account, its holder sends in a key, and the admin sees 
   assert.deepEqual((await call("POST", "/api/me/key", { token, body: { publicKey } })).body, { ok: true });
   const { verifiers } = (await admin("GET", "/api/admin/verifiers")).body;
   assert.deepEqual(verifiers.find((v: { verifierId: string }) => v.verifierId === "new-desk"), {
-    verifierId: "new-desk", name: "New desk", organisation: "New", createdAt: T0, publicKey, keyAt: T0,
+    verifierId: "new-desk", name: "New desk", organisation: "New", createdAt: T0, publicKey, keyAt: T0, closedAt: null,
   });
   assert.ok(!JSON.stringify(verifiers).includes(token));
 

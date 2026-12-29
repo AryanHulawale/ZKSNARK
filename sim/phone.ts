@@ -30,7 +30,7 @@ import { assess, decide, gateFor, type Finding, type Gate } from "../packages/co
 import { closestPlacing, narrowestAfter, type Told } from "../packages/core/src/overlap.ts";
 import { signQuestion, type Query } from "../packages/core/src/protocol.ts";
 import { ProverDevice, type Prove } from "../packages/core/src/prover.ts";
-import { DEFAULT_POLICY, signRegistry, type Policy, type Refusals, type RegisteredZone, type SignedRegistry } from "../packages/core/src/registry.ts";
+import { DEFAULT_POLICY, MAX_ZONES, signRegistry, type Policy, type Refusals, type RegisteredZone, type SignedRegistry } from "../packages/core/src/registry.ts";
 
 export type Spot = [lat: number, lon: number, radiusMetres: number];
 // `still`: the phone's motion sensor says it has lain still since the reading before.
@@ -144,6 +144,7 @@ export function target(): (command: Command) => Promise<Reply> {
   };
 
   // The registry with these limits, signed by an authorizer and checked as any phone does.
+  // The lab's list is a worst case, longer than a registry may be, so it is checked in parts.
   // An edition is signed once and used for every guard with the same rules.
   const edition = async (policy: Policy, organisations: Record<string, string>) => {
     const key = JSON.stringify([policy, organisations]);
@@ -160,9 +161,12 @@ export function target(): (command: Command) => Promise<Reply> {
         expiresAt: Number.MAX_SAFE_INTEGER,
       })),
     );
-    const registry = await signRegistry(authorizer, { version: 1, issuedAt: 0, policy, zones, verifiers: credentials });
-    const learned = await new QueryGuard("any phone").learn(authorizer.publicKey, registry);
-    if (learned !== "adopted") throw new Error(`no phone would take this registry: ${learned}`);
+    const signed = (some: RegisteredZone[]) => signRegistry(authorizer, { version: 1, issuedAt: 0, policy, zones: some, verifiers: credentials });
+    for (let from = 0; from === 0 || from < zones.length; from += MAX_ZONES) {
+      const learned = await new QueryGuard("any phone").learn(authorizer.publicKey, await signed(zones.slice(from, from + MAX_ZONES)));
+      if (learned !== "adopted") throw new Error(`no phone would take this registry: ${learned}`);
+    }
+    const registry = await signed(zones);
     const made = { authorizer: authorizer.publicKey, registry };
     editions.set(key, made);
     return made;

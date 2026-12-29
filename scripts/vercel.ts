@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { CIRCUITS } from "../packages/core/src/circuit.ts";
 import { artifacts, BUILD_DIR } from "../packages/core/src/zk.ts";
-import { pagePolicy } from "../apps/api/src/pagePolicy.ts";
+import { CLIENT, clientWithKeys } from "../apps/api/src/clientKeys.ts";
+import { pagePolicy, SAFE_HEADERS } from "../apps/api/src/pagePolicy.ts";
 import { ensureArtifacts } from "./build.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -24,7 +25,7 @@ export type Route = { src?: string; dest?: string; headers?: Record<string, stri
 // The same rules as in app.ts: any address that isn't the API's or a file's is a screen.
 export function routes(page: string): Route[] {
   return [
-    { src: "^/.*$", headers: { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY" }, continue: true },
+    { src: "^/.*$", headers: SAFE_HEADERS, continue: true },
     { src: "^/(?!(?:api|circuit|assets)/).*$", headers: { "content-security-policy": pagePolicy(page) }, continue: true },
     { src: "^/assets/.*$", headers: { "cache-control": "public, max-age=31536000, immutable" }, continue: true },
     { handle: "filesystem" },
@@ -77,6 +78,8 @@ async function buildSite(): Promise<void> {
   const site = path.join(OUTPUT, "static");
   process.env.VITE_HOSTED = "1"; // for apps/web/src/shared/space.ts
   await build({ configFile: path.join(ROOT, "apps/web/vite.config.ts"), build: { outDir: site } });
+  const client = path.join(site, CLIENT);
+  await writeFile(client, clientWithKeys(await readFile(client, "utf8")));
   await mkdir(path.join(site, "circuit"), { recursive: true });
   for (const name of CIRCUITS) {
     const { wasm, zkey, vkey } = artifacts(name);

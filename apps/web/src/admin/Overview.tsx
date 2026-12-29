@@ -14,6 +14,7 @@ import { Icon, type IconName } from "../shared/Icon.tsx";
 import { EmptySeal, Seal } from "../shared/Seal.tsx";
 import { serverNow } from "../shared/time.ts";
 import { Card, Stat, Stats } from "../shared/ui.tsx";
+import { RecoveryCard, useRecovery, type Recovery } from "./Recovery.tsx";
 import { waitingFor } from "./standing.ts";
 import { holdsUp, type Audit } from "./useAudit.ts";
 
@@ -24,14 +25,16 @@ type Props = { registry: SignedRegistry | null; superseded: SignedRegistry | nul
 
 export function Overview({ registry, superseded, publicKey, draft, accounts, audit }: Props) {
   const { checked } = audit;
+  const recovery = useRecovery();
   const waiting = waitingFor(accounts, draft.verifiers);
   const screens = registry?.zones.filter((z) => z.siteKey).length ?? 0;
   const names = new Map(accounts.map((a) => [a.verifierId, a.name]));
   return (
     <main className="page">
       <div className="stack">
-        <Edition registry={registry} superseded={superseded} publicKey={publicKey} />
+        <Edition registry={registry} superseded={superseded} publicKey={publicKey} recovery={recovery} />
         {!registry && <FirstSteps draft={draft} waiting={waiting} />}
+        <RecoveryCard recovery={recovery} organisation={draft.about?.name ?? ""} />
         {registry && (
           <Stats>
             <Stat icon="map" label="Zones" to="/admin/zones" value={registry.zones.length}>
@@ -91,7 +94,7 @@ const iconOf = (entry: AuditEntry): IconName => ICONS[entry.type] ?? "log";
 
 // The edition in force. Its seal is drawn from its signature, so the same one shows on
 // every phone and dashboard that has it.
-function Edition({ registry, superseded, publicKey }: Pick<Props, "registry" | "superseded" | "publicKey">) {
+function Edition({ registry, superseded, publicKey, recovery }: Pick<Props, "registry" | "superseded" | "publicKey"> & { recovery: Recovery }) {
   return (
     <section className="plate in-force" aria-labelledby="edition-title">
       {registry ? <Seal key={registry.signature} value={registry.signature} size={148} draw label={`Seal of edition ${registry.version}`} /> : <EmptySeal size={148} />}
@@ -112,6 +115,7 @@ function Edition({ registry, superseded, publicKey }: Pick<Props, "registry" | "
         )}
         <p className="quiet small">
           This browser signs with the key <Fingerprint of={publicKey} />
+          {recovery.words && `. ${recovery.words}`}
         </p>
       </div>
     </section>
@@ -121,7 +125,15 @@ function Edition({ registry, superseded, publicKey }: Pick<Props, "registry" | "
 function FirstSteps({ draft, waiting }: { draft: Draft; waiting: number }) {
   const [zones, approved] = [draft.zones.length > 0, draft.verifiers.length > 0];
   return (
-    <Card title="Three steps to the first question" flush>
+    <Card
+      title="Three steps to the first question"
+      actions={
+        <Link className="button secondary compact" to="/industries">
+          Start from your industry
+        </Link>
+      }
+      flush
+    >
       <ol className="rows first-steps">
         <Step done={zones} title="Add a zone" to="/admin/zones" action="Open the map">
           The places phones may be asked about.

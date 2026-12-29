@@ -65,16 +65,18 @@ test("readings must move forward in time: one that isn't after the last is ignor
   assert.equal(phone.state.open.length, 1);
 });
 
-test("the phone knows when a reading comes too late for the batch it is filling", async () => {
+test("a reading that comes too late for the open batch has it sealed first", async () => {
   // The server takes no batch covering more than an hour. After a long sleep, a new reading
   // put with the old ones would be refused along with them.
   const phone = await ProverDevice.create(standIn);
-  assert.equal(phone.fits(T0), true, "an empty batch takes any reading");
+  await phone.makeRoom(T0); // an empty batch takes any reading
   phone.record(SITE.lat, SITE.lon, T0);
   phone.record(SITE.lat, SITE.lon, T0 + 10);
-  assert.deepEqual([phone.fits(T0 + 3600), phone.fits(T0 + 3601)], [true, false]);
-  await phone.closeBatch();
-  assert.equal(phone.fits(T0 + 3601), true, "the next batch starts afresh");
+  const held = () => [phone.state.open.length, phone.state.unsent.length];
+  await phone.makeRoom(T0 + 3600);
+  assert.deepEqual(held(), [2, 0]);
+  await phone.makeRoom(T0 + 3601);
+  assert.deepEqual(held(), [0, 1], "the next batch starts afresh");
   assert.equal(DEFAULT_RULES.maxBatchSpan, 3600);
 });
 

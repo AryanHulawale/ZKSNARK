@@ -20,6 +20,7 @@ import { SqliteStore } from "../../../packages/core/src/store.ts";
 import { SPACE, SPACE_COOKIE } from "../../../packages/core/src/wire.ts";
 import { buildApp } from "./app.ts";
 import type { Keep } from "./keep.ts";
+import { Limiter, type Limit } from "./limits.ts";
 
 export type Request = { method: string; url: string; headers: Record<string, string | string[] | undefined>; body?: Buffer };
 export type Answer = { status: number; headers: Record<string, number | string | string[] | undefined>; body: Buffer };
@@ -29,12 +30,16 @@ type Space = { open?: Open; queue: Promise<unknown> };
 
 const TRIES = 12; // when other copies keep getting in first
 
+// For each address, in each copy of the server. The demo alone has ten phones asking.
+const REQUESTS: Limit = { burst: 1500, perMinute: 1500 };
+const NEW_SPACES: Limit = { burst: 40, perMinute: 10 };
+
 export const spaceIn = (cookies: string | undefined): string | undefined =>
   (cookies ?? "").split(/;\s*/).flatMap((c) => (c.startsWith(`${SPACE_COOKIE}=`) ? [c.slice(SPACE_COOKIE.length + 1)] : [])).find((s) => SPACE.test(s));
 
-const say = (status: number, body: object): Answer => ({
+const say = (status: number, body: object, headers: Record<string, string> = {}): Answer => ({
   status,
-  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
   body: Buffer.from(JSON.stringify(body)),
 });
 
@@ -45,6 +50,7 @@ export class Spaces {
   readonly #keep: Keep | undefined;
   readonly #most: number;
   readonly #spaces = new Map<string, Space>(); // the one used last at the end
+  readonly #limiter = new Limiter({ most: 20_000 });
 
   constructor({ folder, keep, most = 40 }: { folder: string; keep?: Keep; most?: number }) {
     this.#folder = folder;
@@ -61,6 +67,10 @@ export class Spaces {
     if (request.url.split("?")[0] === "/api/health") return say(200, { ok: true, time: now(), kept: this.#keep !== undefined });
     const name = spaceIn(request.headers.cookie as string | undefined);
     if (!name) return say(400, { error: "bad-request", message: "This browser has no space here. Reload the page, with cookies allowed." });
+    // The network the website runs on says where a request came from; a visitor can't.
+    const address = String(request.headers["x-real-ip"] ?? "unknown");
+    const seconds = this.#limiter.take(address, REQUESTS) || (this.#spaces.has(name) ? 0 : this.#limiter.take(`${address} new`, NEW_SPACES));
+    if (seconds > 0) return say(429, { error: "too-many-requests", message: `Too many requests. Try again in ${seconds} s.` }, { "retry-after": `${seconds}` });
     const space = this.#spaces.get(name) ?? { queue: Promise.resolve() };
     this.#spaces.delete(name);
     this.#spaces.set(name, space);

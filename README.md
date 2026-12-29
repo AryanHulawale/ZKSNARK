@@ -20,7 +20,7 @@ QueryGuard* (DJSCE IT IPD 2026-27).
 
 ## Start it
 
-You need Node.js 23.6 or newer. Run these in this folder:
+You need Node.js 24 or newer. Run these in this folder:
 
 ```powershell
 npm install
@@ -35,7 +35,7 @@ npm start
 ```
 
 `npm run build` compiles the two circuits and makes their keys. It takes a minute or two, and is
-needed once. `npm start` builds the web app and starts the server.
+needed once: run again, it keeps what is there. `npm start` builds the web app and starts the server.
 
 Then open http://localhost:3000 and press **See it work**, then **Start the demo**. A college
 with ten phones runs inside that page, with real keys, questions and proofs.
@@ -44,15 +44,20 @@ A database from an older version that the server can't bring up to date is kept 
 name, such as `queryguard (version 3).db`, and an empty one takes its place. The server says so
 when it starts.
 
+**For real use, on a server of your own**, read [docs/operations.md](docs/operations.md): Docker or
+not, backups, monitoring, and what to settle first.
+
 ## The screens
 
 | Address | What it's for |
 |---|---|
 | `/` | What QueryGuard does, with a phone to drag around and a real proof to make |
-| `/demo` | A college with ten phones: attendance, a headcount, and an attempt to pin one of them down |
+| `/industries` | Twelve kinds of use, from schools to fire drills: what it answers there, what it can't, and a setup to fill in |
+| `/demo` | A demo for each of them, such as a college with ten phones: attendance, a headcount, and an attempt to pin one of them down |
 | `/phone` | The phone: it records, seals, rules on questions and proves. Its owner's choices are here too |
-| `/verifier` | Ask one phone, take attendance of many, or count heads without names |
-| `/admin` | Draw zones, approve verifiers, set the limits, read the audit log |
+| `/verifier` | Ask one phone, take attendance of many, or count heads without names. Lists of people, planned rounds and reports |
+| `/admin` | Draw or import zones, approve verifiers, set the limits, read the audit log |
+| `/developers` | Ask from your own software, or have it told: a client in one file, webhooks, the API |
 | `/site` | A screen for the wall of a site. Its code changes every 30 seconds |
 | `/check` | Check a receipt that a verifier saved |
 | `/connect` | Let a real phone in |
@@ -121,6 +126,10 @@ connected: [Put it on Vercel](docs/website.md#14-put-it-on-vercel) has the steps
 |---|---|
 | `npm run dev` | The server and the pages, reloading as you edit: http://localhost:5173 |
 | `npm test` | The tests |
+| `npm run backup` | Copy the database and the circuits' keys. `-- list` and `-- check <copy>` as well |
+| `npm run restore -- <copy>` | Put a copy back. Stop the server first |
+| `npm run build -- --again` | New keys for the circuits. Answers and receipts from before no longer check out |
+| `npm run load` | How many phones this computer can serve |
 | `npm run typecheck` | The type checks, for the server and for the web app |
 | `npm run build:vercel` | Build what Vercel gets, in `.vercel/output` |
 | `npm run preview:vercel` | Serve that on this computer: http://localhost:3100 |
@@ -139,6 +148,9 @@ connected: [Put it on Vercel](docs/website.md#14-put-it-on-vercel) has the steps
 | `NODE_ENV` | | Set it to `production` behind another web server: becoming the admin then always takes a setup code |
 | `QG_LOG` | `error` | How much the server writes to the terminal. `info` shows every request |
 
+Backups, request limits, webhooks inside your own network, another source of maps and monitoring have
+settings too: [all of them](docs/operations.md#4-settings).
+
 ## How it works
 
 1. **Seal.** The phone takes a reading every 10 seconds. Once a minute it hashes the new ones with
@@ -155,6 +167,8 @@ connected: [Put it on Vercel](docs/website.md#14-put-it-on-vercel) has the steps
 6. **Check.** The verifier's browser repeats all of it: the proof, the signatures, the rating, and
    that the readings were on record before the question.
 
+**[docs/technical-guide.md](docs/technical-guide.md) explains the whole project in easy words**: the
+architecture, the tech stack, and how every algorithm works.
 [docs/website.md](docs/website.md) explains the website, screen by screen.
 [docs/protocol.md](docs/protocol.md) has every message, rule and limit.
 [docs/research.md](docs/research.md) says which papers and products shaped the design.
@@ -163,12 +177,13 @@ connected: [Put it on Vercel](docs/website.md#14-put-it-on-vercel) has the steps
 |---|---|
 | `circuits/` | The two circuits, in Circom: "a reading was here" and "count me once" |
 | `packages/core/` | The rules, for browser and server alike: hashing, signing, QueryGuard, the gate, the log |
+| `packages/client/` | The client for programs, handed out as one file |
 | `apps/api/` | The HTTP server, on Fastify and SQLite |
 | `apps/web/` | The web app: one React app for every screen |
 | `scripts/` | The commands above |
 | `sim/` | The attack lab, in Python. It plays against the real rules |
 | `test/` | The tests |
-| `docs/` | The website, the protocol, the attack lab, the research, the measurements |
+| `docs/` | The technical guide, the website, running a server, the protocol, the attack lab, the research, the measurements |
 
 ## Results
 
@@ -198,9 +213,9 @@ for a courier with 14 stops a day, who runs into the daily limit.
 
 ## Tests
 
-`npm test` runs 651 tests in about a minute, and `npm run lab:test` another 111. They make real
-proofs and try to break every rule. To see whether they would notice a mistake, we put 565 mistakes
-into the code, one at a time. Every one made a test fail.
+`npm test` runs 889 tests, and `npm run lab:test` another 111. Each takes a few minutes. They make real
+proofs and try to break every rule. To see whether they would notice a mistake, we put 650 mistakes
+into the code, one at a time. For 649 of them a test failed, and the last one changes nothing.
 
 Lines such as `ERROR: 4 Error in template Geofence_159` in the output are expected. They come from
 tests that ask the circuit for a proof it must refuse.
@@ -240,7 +255,7 @@ tests that ask the circuit for a proof it must refuse.
   receipts.
 - **The verifier, about the reason for a question.** It has to give one, and the phone shows it.
 
-**What makes this a prototype**
+**What still stands between this and important use**
 
 - **The circuits' keys were made on one computer.** Whoever kept the secret from that could forge
   proofs. Real use needs a ceremony with several people.
@@ -248,11 +263,12 @@ tests that ask the circuit for a proof it must refuse.
 - **A web page can't record in the background.** The phone's page has to stay open and in front.
 - **The points behind High, Medium and Low** are a first guess. Setting them properly takes
   recordings from real phones.
-- **Maps come from OpenStreetMap's servers,** which are for light use, and which learn the area on
-  screen. That is why the phone shows no map while it uses its real position.
+- **Maps come from OpenStreetMap's servers** unless you name others. Those are for light use, and they
+  learn the area on screen. That is why the phone shows no map while it uses its real position.
 - **On Vercel each space is stored whole** after every change. That suits trials, not many phones
   in one space.
 - **SQLite in Node.js** is still marked experimental.
+- **Nobody independent has checked the security,** and no lawyer the suggested setups.
 
 ## What's next
 

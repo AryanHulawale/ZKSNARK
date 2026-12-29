@@ -75,13 +75,13 @@ function QuietHours({ s, engine }: { s: Snapshot; engine: PhoneEngine }) {
   const [times, setTimes] = useState({ from: clockTime(quiet?.from ?? 22 * 60), to: clockTime(quiet?.to ?? 7 * 60) });
   const [problem, setProblem] = useState<string | null>(null);
 
-  function take(next: typeof times, on: boolean) {
+  function take(next: typeof times, on: boolean, off = quiet?.off) {
     setTimes(next);
     if (!on) {
       setProblem(null);
       return void engine.setQuiet(null);
     }
-    const wanted = { from: minutesOf(next.from), to: minutesOf(next.to) };
+    const wanted = { from: minutesOf(next.from), to: minutesOf(next.to), off };
     const wrong = quietProblem(wanted) ?? null;
     setProblem(wrong);
     if (!wrong) void engine.setQuiet(wanted);
@@ -106,6 +106,12 @@ function QuietHours({ s, engine }: { s: Snapshot; engine: PhoneEngine }) {
         </label>
         <span className="quiet small">Every day, by this device's clock</span>
       </div>
+      {quiet && (
+        <label className="ask-first small">
+          <input type="checkbox" checked={quiet.off ?? false} onChange={(e) => take(times, true, e.target.checked)} />
+          Don't record then either. The server sees that no batches come in.
+        </label>
+      )}
       {problem && (
         <p className="error" role="alert">
           {problem}

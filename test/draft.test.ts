@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changesBetween, circleAround, draftFrom, idFrom, nextEdition, purposesFrom, reshaped, snapZones, squareAround, type Draft } from "../packages/core/src/draft.ts";
+import { changesBetween, circleAround, draftFrom, idFrom, movedOnto, nextEdition, purposesFrom, reshaped, snapZones, squareAround, type Draft } from "../packages/core/src/draft.ts";
 import { createDeviceKeys } from "../packages/core/src/device.ts";
 import { contains, sameShape, shapeWith, type Shape } from "../packages/core/src/geo.ts";
 import { DEFAULT_POLICY, GRID_STEPS, registryProblem, snapToGrid, type Credential, type Policy, type RegisteredZone, type Registry } from "../packages/core/src/registry.ts";
@@ -44,6 +44,29 @@ test("a draft lists each zone, verifier and limit it changes", () => {
     { what: "policy", field: "refusals", from: "explained", to: "uniform" },
   ]);
   assert.deepEqual(changesBetween(before, { ...before, verifiers: [] }), [{ what: "verifier", kind: "removed", item: DESK }]);
+});
+
+// The admin's key may be in two browsers, by its recovery file.
+test("changes made to one edition can be moved onto a later one, which keeps the rest of its own", () => {
+  const before = draftFrom(published, null);
+  const mine: Draft = {
+    policy: { ...before.policy, budget: 20 },
+    zones: [{ ...SITE, radiusMetres: 150 }, { ...COLABA, zoneId: "worli", name: "Worli" }], // Colaba taken out
+    verifiers: before.verifiers,
+    about: { name: "Site A", contact: "" },
+  };
+  const elsewhere: RegisteredZone = { ...COLABA, zoneId: "bandra", name: "Bandra" };
+  const theirs: Draft = { policy: { ...before.policy, refusals: "uniform" }, zones: [{ ...SITE, name: "Site A, gate 1" }, COLABA, elsewhere], verifiers: [{ ...DESK, expiresAt: T0 + 9 * DAY }] };
+  const both = movedOnto(mine, before, theirs);
+  assert.deepEqual(both, {
+    policy: { ...before.policy, budget: 20, refusals: "uniform" },
+    zones: [mine.zones[0], elsewhere, mine.zones[1]], // of a zone that both changed, this browser's
+    verifiers: theirs.verifiers,
+    about: mine.about,
+  });
+  assert.deepEqual(changesBetween(theirs, both), changesBetween(before, mine), "the same changes are left to publish");
+  assert.deepEqual(movedOnto(before, before, theirs), theirs, "none stay none");
+  assert.deepEqual(movedOnto({ ...theirs, about: undefined }, { ...theirs, about: mine.about }, { ...before, about: mine.about }), before, "and what was taken away is gone");
 });
 
 // The authorizer reads this list, then signs: whatever it leaves out is signed unseen.

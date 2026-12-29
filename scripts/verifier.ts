@@ -12,6 +12,7 @@
 //
 // Uses the API's database (data/queryguard.db, or the file named by QG_DB).
 
+import { settingsOrExit } from "../apps/api/src/config.ts";
 import { openDatabase } from "../apps/api/src/database.ts";
 import { Server } from "../packages/core/src/server.ts";
 
@@ -26,7 +27,7 @@ function showToken(token: string) {
 }
 
 const [command, ...args] = process.argv.slice(2);
-const store = openDatabase();
+const store = openDatabase(settingsOrExit().database);
 const server = new Server({ now: () => Math.floor(Date.now() / 1000), store });
 
 try {

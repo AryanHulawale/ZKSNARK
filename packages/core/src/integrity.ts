@@ -15,6 +15,10 @@
 //   - a phone clock more than 30 s off the server's;
 //   - readings from the phone app's simulator. These are labelled, not penalised, so the
 //     demo can run indoors.
+// The server adds one thing it sees for itself: whether a batch came late, more than ten
+// minutes after its last reading. The rules may let it count all the same, for phones that were
+// out of touch (Policy.acceptLate). But a phone that hasn't met the server's clock since could
+// have made its readings afterwards, so a late batch rates MEDIUM at best.
 // Detecting mock-location apps, Play Integrity and hardware-backed keys need the Android
 // app. GPS-against-network checks need a location source the server doesn't have yet.
 //
@@ -67,12 +71,17 @@ export const CHECKS = {
 export const CLEAN = { simulated: 0, jumps: 0, glides: 0, coarse: 0, tooPrecise: 0, gaps: 0, clockOff: false } as const satisfies Omit<Integrity, "readings">;
 
 export type Level = "high" | "medium" | "low";
-export type Finding = "jump" | "glide" | "too-precise" | "coarse" | "gaps" | "clock-off" | "simulated";
+export type Finding = "jump" | "glide" | "too-precise" | "coarse" | "gaps" | "clock-off" | "late" | "simulated";
 export type Assessment = { score: number; level: Level; findings: Finding[] };
 export type Gate = "proceed" | "step-up" | "deny";
 
 // A low-rated batch taints the phone's evidence this long before and after it.
 export const TAINT_SECONDS = 3600;
+
+// A batch that reaches the server later than this after its last reading is late.
+export const LATE_AFTER = 600; // s
+const LATE_SCORE = 70; // the most it can have then
+export const isLate = (c: { tTo: number; receivedAt: number }) => c.receivedAt > c.tTo + LATE_AFTER;
 
 const usable = (accuracy: number | undefined): number | undefined =>
   typeof accuracy === "number" && Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : undefined;
@@ -120,8 +129,9 @@ export function checkReadings(readings: Reading[], previous?: Reading, clockOff 
 }
 
 // The rating. Penalties add up from 100: a jump is fatal, a glide or a fix claiming better
-// than 1 m nearly so, and coarse fixes, gaps and a wrong clock each cost a little.
-export function assess(i: Integrity): Assessment {
+// than 1 m nearly so, and coarse fixes, gaps and a wrong clock each cost a little. Being late
+// costs nothing more, but keeps the rating from being High.
+export function assess(i: Integrity, late = false): Assessment {
   let score = 100;
   const findings: Finding[] = [];
   if (i.jumps > 0) {
@@ -148,14 +158,18 @@ export function assess(i: Integrity): Assessment {
     score -= 30;
     findings.push("clock-off");
   }
+  if (late) {
+    score = Math.min(score, LATE_SCORE);
+    findings.push("late");
+  }
   if (i.simulated > 0) findings.push("simulated");
   score = Math.max(0, score);
   return { score, level: score >= 80 ? "high" : score >= 50 ? "medium" : "low", findings };
 }
 
 // An answer from several batches is only as good as the worst of them (of equals, the first).
-export function worstOf(batches: readonly Integrity[]): Assessment {
-  return batches.map(assess).reduce((worst, a) => (a.score < worst.score ? a : worst));
+export function worstOf(batches: readonly { integrity: Integrity; late?: boolean }[]): Assessment {
+  return batches.map((b) => assess(b.integrity, b.late)).reduce((worst, a) => (a.score < worst.score ? a : worst));
 }
 
 export function gateFor(level: Level): Gate {
@@ -175,6 +189,7 @@ export type BatchRef = Span & { root: string; level: Level };
 // What the server's gate made of an answer, kept with the question and shown to its
 // verifier. An answer with several proofs is only as good as the worst of their batches.
 export type Assurance = Assessment & {
+  late?: string[]; // the roots of those that came late, if any did
   gate: Gate; // what that batch's rating calls for
   taintedBy: BatchRef | null; // a batch rated LOW close enough in time to deny the answer
   stepUp: BatchRef | null; // the fresh batch the phone named, if the server has it and it came after the question
@@ -189,7 +204,8 @@ export function decide(a: Assurance, askedAt: number): "proved" | "denied" {
   return "denied";
 }
 
-// Whether a low-rated batch taints evidence about this window.
+// Whether a low-rated batch taints evidence about this window. (It is rated by its counts alone:
+// being late says nothing about the batches around it.)
 export function taints(low: Span, window: Window, seconds = TAINT_SECONDS): boolean {
   return low.tFrom - seconds <= window.tEnd && low.tTo + seconds >= window.tStart;
 }
