@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import type { DeviceKeys } from "#core/device.ts";
 import { receiptFor } from "#core/receipt.ts";
 import type { AccountJson, PhonesJson, QueriesJson, ResultJson } from "#core/wire.ts";
+import { currentMe, signOut as leaveAccount } from "../account/account.ts";
 import { Link } from "../router.tsx";
 import { isAlarming } from "../shared/auditText.ts";
 import { saveFile } from "../shared/files.ts";
 import { api, describe, httpProblem } from "../shared/http.ts";
-import { useServer } from "../shared/server.ts";
+import { again, pace, useServer } from "../shared/server.ts";
 import { hosted } from "../shared/space.ts";
 import { Tabs } from "../shared/Tabs.tsx";
 import { serverNow } from "../shared/time.ts";
@@ -33,10 +34,10 @@ import { auth, sendKey, signIn, type Session } from "./session.ts";
 import { makeSigner } from "./signer.ts";
 import { Account, Blocked, standingOf } from "./Standing.tsx";
 import { useChecks } from "./useChecks.ts";
+import { forgetToken, rememberToken, savedToken } from "./token.ts";
 import type { Focus } from "./ZoneMap.tsx";
 import "./verifier.css";
 
-const TOKEN_KEY = "queryguard-verifier-token";
 const NO_PHONES: PhonesJson = { budget: 0, devices: [], registryVersion: null };
 const HISTORY = "/verifier/history";
 const PEOPLE = "/verifier/people";
@@ -58,20 +59,21 @@ const HEADS: Record<string, [title: string, about: string]> = {
 export function VerifierApp() {
   const [session, setSession] = useState<Session | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [opening, setOpening] = useState(() => sessionStorage.getItem(TOKEN_KEY) !== null);
+  const [opening, setOpening] = useState(true);
   const { back } = useServer();
 
+  // Whoever has a password signs out of the whole organisation with it.
   const signOut = useCallback(() => {
-    sessionStorage.removeItem(TOKEN_KEY);
-    setSession(null);
+    if (currentMe()?.role === "verifier") return void leaveAccount();
+    void forgetToken().then(() => setSession(null));
   }, []);
 
   const enter = useCallback(async (token: string) => {
     setProblem(null);
     try {
       const next = await signIn(token);
-      if (next) sessionStorage.setItem(TOKEN_KEY, token);
-      else sessionStorage.removeItem(TOKEN_KEY);
+      if (!next) await forgetToken();
+      else if (token !== (await savedToken())) rememberToken(token);
       setSession(next);
       if (!next) setProblem("That token didn't work. Check it and try again.");
     } catch (e) {
@@ -83,8 +85,10 @@ export function VerifierApp() {
   // away and has come back.
   const signedIn = session !== null;
   useEffect(() => {
-    const token = sessionStorage.getItem(TOKEN_KEY);
-    if (token && !signedIn) void enter(token).finally(() => setOpening(false));
+    if (signedIn) return;
+    void savedToken()
+      .then((token) => (token ? enter(token) : undefined))
+      .finally(() => setOpening(false));
   }, [enter, signedIn, back]);
 
   if (opening) return <Loading>Signing in…</Loading>;
@@ -109,6 +113,11 @@ function SignIn({ problem, onSubmit }: { problem: string | null; onSubmit: (toke
       title="Sign in as a verifier"
       foot={
         <>
+          {hosted && (
+            <>
+              Have a username and password? <Link to="/account">Sign in with those</Link>.{" "}
+            </>
+          )}
           No token yet? The <Link to="/admin">admin</Link> adds an account for you and gives you its token.
         </>
       }
@@ -147,7 +156,7 @@ export function Dashboard(props: { session: Session; guest?: boolean; onSession:
   const [results, setResults] = useState<ResultJson[] | null>(null);
   const [older, setOlder] = useState<string | null>(null); // where the answers before these begin
   const answers = results ?? NONE;
-  const checks = useChecks(answers, keys);
+  const checks = useChecks(token, answers, keys);
   const orders = useOrder(token, verifierId, answers, checks);
   const [focus, setFocus] = useState<string | null>(null);
   const { up } = useServer();
@@ -168,7 +177,7 @@ export function Dashboard(props: { session: Session; guest?: boolean; onSession:
       const failed = statuses.find((s) => s !== 200 && s !== 304);
       if (failed) throw new Error(httpProblem(failed));
       if (edition.current !== devices.body.registryVersion) {
-        setRules(await fetchRules());
+        setRules(await fetchRules(token));
         edition.current = devices.body.registryVersion;
       }
       setMe(account.body);
@@ -185,11 +194,9 @@ export function Dashboard(props: { session: Session; guest?: boolean; onSession:
     }
   }, [token, onSignOut]);
 
-  useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), 3000);
-    return () => clearInterval(timer);
-  }, [load]);
+  // Quickly while an answer is on its way.
+  const awaited = results?.some((r) => r.state === "waiting") ?? false;
+  useEffect(() => again(awaited ? 3000 : pace(3000), () => void load()), [load, awaited]);
 
   async function showOlder() {
     try {
@@ -232,7 +239,7 @@ export function Dashboard(props: { session: Session; guest?: boolean; onSession:
   // A valid answer as a file that anybody can check later, on the Check screen.
   async function saveReceipt(result: ResultJson) {
     try {
-      const edition = await fetchEdition(result.edition!);
+      const edition = await fetchEdition(token, result.edition!);
       if (typeof edition === "string") return setProblem(edition);
       const order = orders[result.queryId];
       const receipt = receiptFor(result, edition, serverNow(), order?.state === "shown" ? order.logged : undefined);

@@ -380,6 +380,10 @@ input[type="range"]:hover::-webkit-slider-thumb {
   outline-offset: 1px;
 }
 
+.segmented + .small {
+  margin: 0.6rem 0 1.2rem;
+}
+
 .segmented.full {
   display: flex;
 }
@@ -549,6 +553,49 @@ input[type="range"]:hover::-webkit-slider-thumb {
 
 .table :is(th, td):last-child {
   padding-right: 1.25rem;
+}
+
+/* On a phone each row of such a table is a small card: a name and what it is, then its buttons. */
+@media (max-width: 46rem) {
+  .table.stacks,
+  .table.stacks tbody {
+    display: block;
+  }
+
+  .table.stacks thead {
+    display: none;
+  }
+
+  .table.stacks tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.35rem 1rem;
+    padding: 0.9rem 1rem;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .table.stacks tr:last-child {
+    border-bottom: 0;
+  }
+
+  .table.stacks :is(td, td:first-child, td:last-child) {
+    padding: 0;
+    border: 0;
+  }
+
+  .table.stacks td.only-wide {
+    display: none;
+  }
+
+  .table.stacks td:last-child {
+    grid-column: 1 / -1;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .table.stacks td:last-child .button {
+    margin: 0 0.5rem 0 0;
+  }
 }
 
 /* A second line under the main one in a cell or a row. */
@@ -755,6 +802,8 @@ input[type="range"]:hover::-webkit-slider-thumb {
 }
 
 .gate form,
+.gate .card > .segmented,
+.gate .card > .note,
 .gate .card > .actions {
   margin-top: 1.4rem;
 }

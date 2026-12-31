@@ -114,9 +114,23 @@ const OPTIONS = {
 } satisfies ParseArgsConfig["options"];
 type Option = keyof typeof OPTIONS;
 
+// Ids are random, so some begin with a dash and would be taken for options.
+const ID_LIKE_AN_OPTION = /^-(?:[\w-]{21}|[\w-]{42})$/;
+
+function withIds(args: string[]): string[] {
+  const [before, ids]: [string[], string[]] = [[], []];
+  for (const arg of args) {
+    const last = before.at(-1)?.replace(/^--/, "") as Option | undefined;
+    if (!ID_LIKE_AN_OPTION.test(arg)) before.push(arg);
+    else if (last && before.at(-1)!.startsWith("--") && OPTIONS[last]?.type === "string") before.push(`${before.pop()}=${arg}`);
+    else ids.push(arg);
+  }
+  return ids.length > 0 && !before.includes("--") ? [...before, "--", ...ids] : [...before, ...ids];
+}
+
 function read(args: string[], allowed: Option[], names: string[] = []) {
   try {
-    const { values, positionals } = parseArgs({ args, options: Object.fromEntries(allowed.map((name) => [name, OPTIONS[name]])) as typeof OPTIONS, allowPositionals: true });
+    const { values, positionals } = parseArgs({ args: withIds(args), options: Object.fromEntries(allowed.map((name) => [name, OPTIONS[name]])) as typeof OPTIONS, allowPositionals: true });
     if (positionals.length > names.length) throw new Usage(`There is one word too many: "${positionals[names.length]}".`);
     return { ...values, words: positionals };
   } catch (error) {

@@ -1,6 +1,7 @@
 // Where the server's data lives between requests when the server itself doesn't last (on
-// Vercel): each space's database file, whole and compressed, in Redis over HTTPS. Any Redis
-// with Upstash's REST interface will do, which is what Vercel's own Marketplace adds.
+// Vercel): each space's database file, whole and compressed, and the accounts, in Redis over
+// HTTPS. Any Redis with Upstash's REST interface will do, which is what Vercel's own
+// Marketplace adds. Nothing runs out by itself: an organisation is there until it is deleted.
 //
 // Several copies of the server may work on one space. Each version is stored only on top of
 // the one it was made from, so none can overwrite what another has just written.
@@ -9,14 +10,12 @@ export interface Keep {
   version(space: string): Promise<number>; // 0 if there is nothing yet
   load(space: string): Promise<{ version: number; data: Uint8Array } | undefined>;
   save(space: string, after: number, data: Uint8Array): Promise<boolean>; // false if `after` isn't the latest any more
+  drop(space: string): Promise<void>;
 }
-
-const KEEP_SECONDS = 30 * 86400; // after the last change
 
 const SAVE = `
 if (redis.call('HGET', KEYS[1], 'v') or '0') ~= ARGV[1] then return 0 end
 redis.call('HSET', KEYS[1], 'v', ARGV[2], 'data', ARGV[3])
-redis.call('EXPIRE', KEYS[1], ARGV[4])
 return 1`;
 
 export function keepFromEnvironment(env: Record<string, string | undefined>, get: typeof fetch = fetch): Keep | undefined {
@@ -44,6 +43,7 @@ export function keepFromEnvironment(env: Record<string, string | undefined>, get
       return version && data ? { version: Number(version), data: Uint8Array.from(Buffer.from(data, "base64")) } : undefined;
     },
     save: async (space, after, data) =>
-      (await redis<number>("EVAL", SAVE, 1, key(space), String(after), String(after + 1), Buffer.from(data).toString("base64"), KEEP_SECONDS)) === 1,
+      (await redis<number>("EVAL", SAVE, 1, key(space), String(after), String(after + 1), Buffer.from(data).toString("base64"))) === 1,
+    drop: async (space) => void (await redis("DEL", key(space))),
   };
 }

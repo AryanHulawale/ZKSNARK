@@ -36,6 +36,6 @@ export function DevelopersScreen() {
 export const OwnServer = () =>
   hosted && (
     <Note tone="wait">
-      <strong>This takes a server of your own.</strong> Here every visitor has a private space that nobody's programs can reach, and nothing runs while no page is open.
+      <strong>This takes a server of your own.</strong> On this website programs can't reach an organisation's data, and nothing runs while no page is open.
     </Note>
   );

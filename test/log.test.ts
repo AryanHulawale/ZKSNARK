@@ -12,6 +12,7 @@ import { growthPath, inclusionPath, leafOf, makeLogKey, signHead, treeOver, type
 import { resultToJson, Server, type Result } from "../packages/core/src/server.ts";
 import { SqliteStore } from "../packages/core/src/store.ts";
 import type { ResultJson } from "../packages/core/src/wire.ts";
+import { toBase64url } from "../packages/core/src/bytes.ts";
 import { shutdown } from "../packages/core/src/zk.ts";
 import { logNow } from "../apps/web/src/check/logNow.ts";
 import { openOffice, questionFrom, SITE, T0 } from "./helpers.ts";
@@ -20,7 +21,7 @@ import { asked, BANDRA, insideThenAsked, registeredPhone, sendBatch, VERIFIER, w
 after(shutdown);
 
 const details = (entry: { details: string }) => JSON.parse(entry.details) as Record<string, unknown>;
-const leaf = (hash: string) => leafOf(hash).toString("base64url");
+const leaf = (hash: string) => toBase64url(leafOf(hash));
 const CLEAN = { readings: 11, simulated: 0, jumps: 0, glides: 0, coarse: 0, tooPrecise: 0, gaps: 0, clockOff: false };
 const asJson = (r: Result): ResultJson => JSON.parse(JSON.stringify(resultToJson(r)));
 
@@ -42,7 +43,7 @@ test("the log's key stays the same, and the rules can't name another", async () 
   const w = await world();
   assert.equal(await w.server.logKey(), await w.server.logKey());
   assert.equal(w.office.registry().logKey, await w.server.logKey());
-  const wrong = await w.server.publish(await w.office.edition({ logKey: makeLogKey().publicKey }));
+  const wrong = await w.server.publish(await w.office.edition({ logKey: (await makeLogKey()).publicKey }));
   assert.ok(!wrong.ok && wrong.reason === "bad-registry" && /log/.test(wrong.problem!), JSON.stringify(wrong));
   assert.deepEqual(await w.server.publish(await w.office.edition({ logKey: undefined })), { ok: true }, "an older console names none");
 });
@@ -144,12 +145,12 @@ test("before a signature covers the answer there is nothing to check yet", async
 
 test("nothing about it can be changed without the check noticing", async () => {
   const { result, logged, key, w } = await proved();
-  const other = makeLogKey();
+  const other = await makeLogKey();
   const forged = (change: Partial<SignedHead>) => signHead(other.privateKey, { ...logged.head, ...change });
   const [batches] = logged.batches;
   const [place] = logged.places;
   const cases: [string, Partial<LoggedJson>, RegExp][] = [
-    ["a head somebody else signed", { head: forged({}) }, /signature/],
+    ["a head somebody else signed", { head: await forged({}) }, /signature/],
     ["a head for another size", { head: { ...logged.head, size: logged.head.size + 1 } }, /signature/],
     ["a question with another time", { question: { ...logged.question, time: 1 } }, /isn't in the log/],
     ["an answer from elsewhere in the log", { answer: logged.question }, /how it ended/],
@@ -181,8 +182,8 @@ test("nothing about it can be changed without the check noticing", async () => {
 });
 
 // A log of one's own making, signed the way the server signs its log.
-function logOf(entries: [AuditType, object][]) {
-  const { publicKey, privateKey } = makeLogKey();
+async function logOf(entries: [AuditType, object][]) {
+  const { publicKey, privateKey } = await makeLogKey();
   let prevHash = "";
   const chain = entries.map(([type, about], i) => {
     const body = { seq: i + 1, time: T0 + i, type, details: JSON.stringify(about), prevHash };
@@ -190,7 +191,7 @@ function logOf(entries: [AuditType, object][]) {
     return { ...body, hash: prevHash };
   });
   const tree = treeOver(chain.map((e) => leaf(e.hash)));
-  const head = signHead(privateKey, { size: chain.length, root: tree.root, time: T0 });
+  const head = await signHead(privateKey, { size: chain.length, root: tree.root, time: T0 });
   return { key: publicKey, head, entries: chain.map((e, i): Recorded => ({ ...e, path: inclusionPath(tree.nodes, i, chain.length) })) };
 }
 
@@ -218,7 +219,7 @@ test("only a batch on record before the question counts, and only one after it a
         lists.set(entries.length, { batches: step, nodes: tree.nodes });
       }
     }
-    const log = logOf(entries);
+    const log = await logOf(entries);
     const places = [...lists].flatMap(([entry, { batches, nodes }]) =>
       batches.map((c, index) => ({ root: c.root, entry, index, path: inclusionPath(nodes, index, batches.length) })),
     );
@@ -239,7 +240,7 @@ test("only a batch on record before the question counts, and only one after it a
 test("how another question ended says nothing about this one", async () => {
   const result = { queryId: "q", state: "no-proof", logged: null, proofs: null, evidence: null, assurance: null } as unknown as ResultJson;
   const verdictOn = async (type: AuditType, about: object) => {
-    const { key, head, entries } = logOf([["question", { queryId: "q" }], [type, about]]);
+    const { key, head, entries } = await logOf([["question", { queryId: "q" }], [type, about]]);
     const verdict = await checkLogged(result, { head, question: entries[0], answer: entries[1], batches: [], places: [] }, key);
     return verdict.valid ? "valid" : verdict.reason;
   };
@@ -328,37 +329,37 @@ test("whoever saw a head before can tell that the log has only grown", async () 
 });
 
 test("a log that was rewritten, cut short, frozen or signed by somebody else doesn't pass", async () => {
-  const mine = makeLogKey();
-  const offered = (names: string[], from: number, time: number, by = mine): LogJson => {
+  const mine = await makeLogKey();
+  const offered = async (names: string[], from: number, time: number, by = mine): Promise<LogJson> => {
     const { root, nodes } = treeOver(names.map((name) => leaf(Buffer.from(name).toString("base64url"))));
     const growth = from > names.length ? null : growthPath(nodes, from, names.length);
-    return { key: by.publicKey, head: signHead(by.privateKey, { size: names.length, root, time }), growth };
+    return { key: by.publicKey, head: await signHead(by.privateKey, { size: names.length, root, time }), growth };
   };
-  const seen = { key: mine.publicKey, head: offered(["a", "b", "c"], 0, T0).head, since: T0 };
-  const problem = async (log: LogJson, now = T0 + 60, key: string | undefined = mine.publicKey) => {
-    const followed = await follow(seen, log, key, now);
+  const seen = { key: mine.publicKey, head: (await offered(["a", "b", "c"], 0, T0)).head, since: T0 };
+  const problem = async (given: LogJson | Promise<LogJson>, now = T0 + 60, key: string | undefined = mine.publicKey) => {
+    const followed = await follow(seen, await given, key, now);
     return followed.ok ? "none" : followed.problem;
   };
   assert.equal(await problem(offered(["a", "b", "c", "d"], 3, T0 + 60)), "none");
   assert.equal(await problem(offered(["a", "x", "c", "d"], 3, T0 + 60)), "rewritten");
   assert.equal(await problem(offered(["a", "x", "c"], 3, T0 + 60)), "rewritten");
   assert.equal(await problem(offered(["a", "b"], 3, T0 + 60)), "rewritten");
-  assert.equal(await problem({ ...offered(["a", "b", "c", "d"], 3, T0 + 60), growth: null }), "rewritten");
+  assert.equal(await problem({ ...(await offered(["a", "b", "c", "d"], 3, T0 + 60)), growth: null }), "rewritten");
   assert.equal(await problem(offered(["a", "b", "c", "d"], 3, T0 + 60), T0 + 60 + 601), "old");
-  assert.equal(await problem(offered(["a", "b", "c", "d"], 3, T0 + 60, makeLogKey())), "other-key");
-  assert.equal(await problem({ ...offered(["a", "b", "c", "d"], 3, T0 + 60, makeLogKey()), key: mine.publicKey }), "bad-signature");
-  const unnamed = await follow(seen, offered(["a", "b", "c", "d"], 3, T0 + 60), undefined, T0 + 60);
+  assert.equal(await problem(offered(["a", "b", "c", "d"], 3, T0 + 60, await makeLogKey())), "other-key");
+  assert.equal(await problem({ ...(await offered(["a", "b", "c", "d"], 3, T0 + 60, await makeLogKey())), key: mine.publicKey }), "bad-signature");
+  const unnamed = await follow(seen, await offered(["a", "b", "c", "d"], 3, T0 + 60), undefined, T0 + 60);
   assert.ok(!unnamed.ok && unnamed.problem === "no-key");
-  const caught = await follow(seen, offered(["a", "x", "c", "d"], 3, T0 + 60), mine.publicKey, T0 + 60);
+  const caught = await follow(seen, await offered(["a", "x", "c", "d"], 3, T0 + 60), mine.publicKey, T0 + 60);
   assert.ok(!caught.ok && caught.heads);
   for (const head of caught.heads) assert.equal(await verifyHead(mine.publicKey, head), true, "both signed by the server: anybody can see it");
 });
 
 test("rules that name another log's key start it afresh", async () => {
-  const [old, next] = [makeLogKey(), makeLogKey()];
+  const [old, next] = [await makeLogKey(), await makeLogKey()];
   const head = (by: typeof old, size: number) => signHead(by.privateKey, { size, root: treeOver([]).root, time: T0 });
-  const offered = { key: next.publicKey, head: head(next, 0), growth: null };
-  assert.deepEqual(await follow({ key: old.publicKey, head: head(old, 9), since: 1 }, offered, next.publicKey, T0), {
+  const offered = { key: next.publicKey, head: await head(next, 0), growth: null };
+  assert.deepEqual(await follow({ key: old.publicKey, head: await head(old, 9), since: 1 }, offered, next.publicKey, T0), {
     ok: true,
     seen: { key: next.publicKey, head: offered.head, since: T0 },
   });
@@ -436,7 +437,7 @@ test("a receipt's head is looked up in this server's log as it is today", async 
   const today = await w.server.log(head.size);
   assert.equal(await logNow(head, today, key, T0 + 3600), "same", "it only grew");
   assert.equal(await logNow(head, { ...today, growth: null }, key, T0 + 3600), "changed", "the server can't show that it only grew");
-  assert.equal(await logNow(head, today, makeLogKey().publicKey, T0 + 3600), "elsewhere", "the receipt's rules name another log");
+  assert.equal(await logNow(head, today, (await makeLogKey()).publicKey, T0 + 3600), "elsewhere", "the receipt's rules name another log");
   assert.equal(await logNow(head, today, undefined, T0 + 3600), "elsewhere");
   assert.equal(await logNow(head, today, key, T0 + 9000), "unclear", "the server's newest signature is old");
   assert.equal(await logNow(head, { ...today, head: { ...today.head, size: 99 } }, key, T0 + 3600), "unclear", "its signature doesn't match");

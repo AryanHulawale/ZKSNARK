@@ -3,13 +3,15 @@ import type { DeviceKeys } from "#core/device.ts";
 import { changesBetween, draftFrom, movedOnto, nextEdition, type Draft } from "#core/draft.ts";
 import { registryProblem, verifyRegistry } from "#core/registry.ts";
 import type { SiteScreen } from "#core/siteScreens.ts";
+import { currentMe, whoAmI } from "../account/account.ts";
+import { SignIn } from "../account/SignIn.tsx";
 import type { AccountJson, RegistryJson } from "#core/wire.ts";
 import { SETUPS } from "../industries/setups.ts";
 import { listed } from "../shared/changes.ts";
 import { Fingerprint } from "../shared/Fingerprint.tsx";
 import { describe, get } from "../shared/http.ts";
-import { useServer } from "../shared/server.ts";
-import { enterSpace, hosted, newSpace } from "../shared/space.ts";
+import { again, pace, useServer } from "../shared/server.ts";
+import { hosted, inThisBrowser } from "../shared/space.ts";
 import { serverNow } from "../shared/time.ts";
 import { say } from "../shared/toast.tsx";
 import { Gate, Loading } from "../shared/ui.tsx";
@@ -17,19 +19,21 @@ import { useOpenParts } from "../shell/parts.ts";
 import { ADMIN_PARTS } from "../shell/places.ts";
 import { usePart } from "../shell/usePart.ts";
 import { AuditLog } from "./AuditLog.tsx";
-import { adminApi, currentDraft, lastEdition, openAuthorizer, publishEdition, saveDraft, savedIndustry, startOf, takeOver, type Opened } from "./authorizer.ts";
+import { adminApi, currentDraft, lastEdition, openAuthorizer, publishEdition, saveDraft, savedIndustry, startOf, startOver, takeOver, type Opened } from "./authorizer.ts";
 import { Limits } from "./Limits.tsx";
 import { Overview } from "./Overview.tsx";
 import { PublishBar } from "./Publish.tsx";
 import { UseRecovery } from "./Recovery.tsx";
 import { waitingFor } from "./standing.ts";
 import { useAudit } from "./useAudit.ts";
+import { Users } from "./Users.tsx";
 import { Verifiers } from "./Verifiers.tsx";
 import { Zones } from "./Zones.tsx";
 import "./admin.css";
 
 type Phase =
   | { at: "opening" }
+  | { at: "signed-out" } // in an organisation's space, and not its admin
   | { at: "failed"; problem: string }
   | Extract<Opened, { at: "setup" }>
   | (Extract<Opened, { at: "ready" }> & { draft: Draft; purposes: readonly string[] });
@@ -38,6 +42,11 @@ const USUAL_PURPOSES = ["Attendance"]; // for a new verifier, until the admin ty
 
 async function open(): Promise<Phase> {
   try {
+    if (hosted && !inThisBrowser()) {
+      await whoAmI();
+      if (currentMe() === undefined) throw new Error("Can't reach the QueryGuard server.");
+      if (currentMe()?.role !== "admin") return { at: "signed-out" };
+    }
     const opened = await openAuthorizer();
     if (opened.at === "setup") return opened;
     const industry = await savedIndustry();
@@ -58,6 +67,7 @@ export function AdminApp() {
   }, [failed, back, load]);
 
   if (phase.at === "opening") return <Loading>Opening the admin's key…</Loading>;
+  if (phase.at === "signed-out") return <SignIn title="Sign in as an admin">Only an admin of this organisation can see and change its rules.</SignIn>;
   if (phase.at === "failed") {
     return (
       <Gate title="The console didn't open">
@@ -109,7 +119,10 @@ function Setup({ current, needsCode, onDone }: { current: string | null; needsCo
     >
       <p>The admin decides which zones can be asked about and who may ask, and signs those rules with a key that only its browser has.</p>
       {current && hosted ? (
-        <p>This space has an admin already, with the key <Fingerprint of={current} />, in the browser it was made in.</p>
+        <p>
+          The rules here were signed with the key <Fingerprint of={current} />, which this browser doesn't have any more. You can start over: that deletes the zones,
+          phones and answers in this browser.
+        </p>
       ) : current ? (
         <p>
           The admin's key now is <Fingerprint of={current} />. With its recovery file you go on with it here. If you take over instead, you start from its
@@ -119,20 +132,11 @@ function Setup({ current, needsCode, onDone }: { current: string | null; needsCo
         <p>This server has no admin yet.</p>
       )}
       {hosted && needsCode ? (
-        <>
-          <p>If you want zones of your own, start a new space. You leave this one.</p>
-          <div className="actions">
-            <button
-              className="button wide"
-              onClick={() => {
-                enterSpace(newSpace());
-                location.reload();
-              }}
-            >
-              Start a space of my own
-            </button>
-          </div>
-        </>
+        <div className="actions">
+          <button className="button danger wide" onClick={() => void startOver().then(() => location.reload())}>
+            Delete them and start over
+          </button>
+        </div>
       ) : (
         <form onSubmit={submit}>
           {needsCode && (
@@ -234,10 +238,7 @@ function Console(props: ConsoleProps) {
 
   // New keys arrive as verifiers sign in, and new screens as they are opened.
   useEffect(() => {
-    const look = () => void Promise.all([loadAccounts(), follow()]);
-    look();
-    const timer = setInterval(look, 5000);
-    return () => clearInterval(timer);
+    return again(pace(5000), () => void Promise.all([loadAccounts(), follow()]));
   }, [loadAccounts, follow]);
 
   async function publish(): Promise<boolean> {
@@ -277,6 +278,16 @@ function Console(props: ConsoleProps) {
         />
       )}
       {part === "/admin/limits" && <Limits draft={draft} onChange={change} />}
+      {part === "/admin/users" && (
+        <Users
+          keys={keys}
+          accounts={accounts}
+          credentials={draft.verifiers}
+          purposes={props.purposes}
+          onChange={(verifiers) => change({ verifiers })}
+          onAccountsChanged={loadAccounts}
+        />
+      )}
       {part === "/admin/log" && <AuditLog audit={audit} accounts={accounts} registry={published} />}
       {changes.length > 0 && (
         <PublishBar

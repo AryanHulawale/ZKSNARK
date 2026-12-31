@@ -26,14 +26,20 @@ export const loadKeys = () => keyring.loadKeys(storage, KEY);
 
 // Make this browser's key the authorizer's. On the server's own computer that takes no code.
 // The key is saved before it is sent, so the server can't end up trusting a key nobody has.
-// Returns what went wrong, if anything. (A space on the public website lasts no longer than
-// this browser's part of it, so there is nothing to recover.)
+// Returns what went wrong, if anything. (On the public website an account takes the place
+// of a recovery file.)
 export async function takeOver(code?: string): Promise<string | undefined> {
   const { publicKey } = await keyring.loadOrMakeKeys(storage, KEY, { copyable: !hosted });
   const { status, body } = await api<Partial<Refusal> | null>("POST", "/api/admin/claim", { body: { code: code?.trim(), publicKey } });
   if (status !== 200) return code === undefined ? "The server wants a setup code." : `The code wasn't accepted: ${reasonText(body?.reason)}.`;
   await write("audit-head", undefined); // a fresh start: this server's log may be a new one
   return undefined;
+}
+
+// Only for a server inside this browser: everything it has goes, and it is new again.
+export async function startOver(): Promise<void> {
+  await openStorage("queryguard-server").wipe();
+  await storage.wipe();
 }
 
 export type Opened =

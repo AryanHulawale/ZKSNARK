@@ -152,8 +152,8 @@ you marked by hand, and what is simply not known.
 ## 6. Admin
 
 `/admin` belongs to one browser: it holds the key that signs the rules. The first browser to open
-it on the server's computer gets it. On the public website everybody is the admin of their own space
-([below](#spaces)).
+it on the server's computer gets it. On the public website, whoever signs in as an admin has it, on any
+computer ([below](#with-and-without-an-account)).
 
 | Part | What it does |
 |---|---|
@@ -161,6 +161,7 @@ it on the server's computer gets it. On the public website everybody is the admi
 | **Zones** | Draw the areas that may be asked about, as circles or as shapes with corners. The map warns when two cross. **Import** takes GeoJSON or a spreadsheet, **Export** makes one |
 | **Verifiers** | Add one, hand over its token, approve its key, and say what it may ask for and until when |
 | **Limits** | How much organisations can learn. See the table |
+| **Users** | On the public website: who can sign in, new passwords, and removing people |
 | **Audit log** | Everything that happened, each entry sealed with the hash of the one before. It can be searched, checked and saved |
 
 Nothing counts until you press **Review and publish**. Every publication is a numbered, signed
@@ -211,7 +212,8 @@ are in [attack-lab.md](attack-lab.md).
 
 Open `/connect` and scan the code with the phone.
 
-- **On Vercel** that is all.
+- **On the public website** that is all, once you are signed in. Without an account, open the website
+  on the phone itself: it then works on its own, in that phone's browser.
 - **On your own computer**, press **Let phones in** first. The phone has to be on the same Wi-Fi,
   and warns about the certificate, which the computer made itself. The page says what to tap.
 
@@ -240,10 +242,11 @@ A proof is about a phone, not a person, and "no proof" is no evidence of absence
 | In the phone's browser | Its keys, all its readings, and what each organisation was told |
 | In the verifier's browser | Its key, the names, the plans and the marks |
 | In the admin's browser | The key that signs the rules, and changes not published yet |
+| On the public website's server, with an account | The same as below, and for each user the username, a hash made from the password, and their keys, locked with it |
 | On the server | Public keys, seals, integrity counts, questions, answers, permissions, the addresses for webhooks and the log |
 
-Private keys can't be read out of the browser, not even by the website. The one exception is a
-new admin's key, until its recovery file is made or turned down. Clearing the browser's data deletes
+Private keys can't be read out of the browser, not even by the website. There are two exceptions: a
+new admin's key, until its recovery file is made or turned down, and the keys that go with an account. Clearing the browser's data deletes
 them. The pages load nothing from other companies but map pictures, from
 OpenStreetMap unless the server names another source.
 
@@ -281,31 +284,49 @@ The first build takes a few minutes, because it makes the circuits' keys. Vercel
 for the next one. If it doesn't, new keys are made, and receipts from before no longer check out on
 the website.
 
-### Spaces
+### With and without an account
 
-Everybody who opens the public website gets a **space**: a QueryGuard server of their own, with its
-own admin, zones and phones. So visitors don't get in each other's way, and everybody can try the
-admin's part. A cookie names the space.
+**Without one,** the website works in your browser alone. The whole QueryGuard server runs inside the
+page: the live demo, your own zones, a phone, a verifier. Nothing is sent anywhere, and it is still
+there the next time you open the page. But other devices can't see it.
 
-Another device gets into yours by the link on **Use a real phone**. Whoever has that link is in your
-space, though not as its admin. A browser that has a space already asks before it changes.
+**With one,** you have an organisation on the server, and it is the same on every computer and phone:
 
-### Keep the data
+1. Open **Sign in**, **New account**. Name the organisation, and choose a username and a password of
+   10 characters or more. You are its admin. Zones and limits you had already set up in the browser
+   come along, not published yet.
+2. Under **Admin**, **Users**, add a username for everybody who needs one. An **admin** decides on
+   zones, limits and users. A **verifier** asks phones and reads the answers.
+3. Publish the rules. A new verifier can ask from then on.
+4. People with a phone need no account. Under **Use a real phone** is the link, or the code to scan,
+   that puts a phone into your organisation. Whoever has the link can add a phone, but can't change
+   anything.
 
-Vercel's servers have no lasting disk. Without storage a space can be cleared at any time, and two
-servers at work at once may not know the same things. The website says that it is a trial site. That
-is enough for the live demo, not for real use.
+Up to 100 people can have a username in one organisation. You stay signed in for 30 days. After ten
+wrong passwords an account is shut for 15 minutes.
 
-To keep the data, connect a Redis database:
+**A forgotten password can't be sent by email,** because the website asks for none. Another admin can
+give you a new one under **Users**. So add a second admin at the start. If the only admin forgets the
+password, nobody can change that organisation's rules any more.
 
-1. In the project on Vercel, open **Storage** and add **Upstash for Redis**.
+**Your keys travel locked.** They are encrypted in your browser with your password before the server
+keeps them. The server gets neither the password nor the keys. Somebody who stole the database could
+still try to guess a weak password, so choose a long one.
+
+### Connect the database
+
+Accounts need storage, because Vercel's servers have no lasting disk. Until it is connected, the
+website says that accounts aren't open yet, and everything else works in the browser.
+
+1. In the project on Vercel, open **Storage** and add **Upstash for Redis**. It has a free plan.
 2. Connect it to the project. That sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`. The names
    `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` work too.
-3. Deploy again. The notice goes away.
+3. Deploy again. **Sign in** then offers new accounts.
 
-Each space is then stored after every change, and kept until 30 days after the last one. An open
-page asks the server something every few seconds, and each time the server asks Redis at least once,
-so keep an eye on the plan's limits.
+An organisation is stored after every change, and kept until an admin deletes it. Every request asks
+Redis at least once, and an open phone asks about every 12 seconds, so keep an eye on the plan's
+limits. Each organisation is stored whole, which suits a class or an office rather than thousands of
+phones.
 
 **For one organisation with lasting data, use a server of its own**: [operations.md](operations.md)
 has the steps, with Docker or without. Webhooks need one too, because on Vercel nothing runs between
@@ -346,7 +367,8 @@ flowchart LR
 | Proofs | Circom circuits, and snarkjs (Groth16) in the browser | `circuits/` |
 | The rules | TypeScript, the same in browser and server | `packages/core/` |
 | The API | Fastify and Node's SQLite | `apps/api/` |
-| The API on Vercel | The same, one database for each space | `apps/api/src/`: `vercel.ts`, `spaces.ts`, `keep.ts` |
+| The API on Vercel | The same, one database for each organisation | `apps/api/src/`: `vercel.ts`, `spaces.ts`, `keep.ts`, `accounts.ts` |
+| The API inside the page | The same rules on a store in memory, for the demo and for use without an account | `apps/web/src/local/` |
 | The client for programs | TypeScript, built into one file | `packages/client/` |
 | Opening without a connection | A service worker | `apps/web/public/sw.js` |
 | What Vercel gets | A folder in its Build Output format | `scripts/vercel.ts` |
@@ -361,14 +383,17 @@ only starts React.
 |---|---|
 | "The QueryGuard server isn't running" | Run `npm start` in this folder. The page carries on by itself |
 | "Another browser is the admin", on your computer | Use that browser, or run `npm run admin -- setup` and type the code in |
-| "Another browser is the admin", on the public website | You are in somebody else's space. **Start a space of my own** takes you out |
+| "Another browser is the admin", on the public website | You came in by a link for phones. An admin signs in with username and password |
+| "Accounts aren't open yet" | [Connect the database](#connect-the-database). The demo works without |
+| You are signed out by itself | An admin gave you a new password, or 30 days are over |
 | A new zone or verifier has no effect | Press **Review and publish** on the Admin screen |
 | The verifier can't ask | Its key has to be approved and published, and the phone's owner has to switch it on under **Who may ask** |
 | No answer comes | The Phone screen has to be open somewhere. A phone's browser stops when it locks |
 | An invitation only works on this computer | Press **Let phones in** on **Use a real phone** first, or put the server on the internet |
 | A webhook doesn't arrive | **Connect** shows the last try and what went wrong. An address inside your own network has to be allowed in `QG_HOOK_HOSTS` |
 | **Refused** | See **Limits** on the Admin screen: the questions are used up, or two zones cross |
-| Everything is gone on Vercel | No storage is connected: [Keep the data](#keep-the-data) |
+| Everything is gone on the public website | Without an account it is in one browser. Clearing its data deletes it, and private windows forget it |
+| It looks wrong on an old phone | It needs Chrome 105, Safari 16 or Firefox 121, or newer. Those are from 2022 and 2023 |
 | The first proof takes a while | The browser is loading the circuit, a few megabytes. The next is faster |
 | Vercel's build fails | Its last lines say why. `npm run build:vercel` does the same on your computer |
 

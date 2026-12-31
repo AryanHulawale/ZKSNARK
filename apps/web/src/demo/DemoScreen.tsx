@@ -13,7 +13,6 @@ import { nameOf, provedText, whyDenied } from "../shared/answerText.ts";
 import { across, capital, clock, coords, headcountReason, plural, reasonText, REFUSED, sizeText } from "../shared/format.ts";
 import { api, describe, httpProblem } from "../shared/http.ts";
 import { Icon } from "../shared/Icon.tsx";
-import { useServer } from "../shared/server.ts";
 import { serverNow } from "../shared/time.ts";
 import { Badge, Card, Note, PageHead } from "../shared/ui.tsx";
 import { Count } from "../verifier/HeadcountTab.tsx";
@@ -25,9 +24,9 @@ import { useChecks } from "../verifier/useChecks.ts";
 import { Dashboard } from "../verifier/VerifierApp.tsx";
 import type { CrowdPhone } from "./crowd.ts";
 import { CrowdMap } from "./CrowdMap.tsx";
-import { getState, start, stop, subscribe, tell, tidyRules, type DemoState, type Story } from "./demo.ts";
+import { getState, start, stop, subscribe, tell, type DemoState, type Story } from "./demo.ts";
 import { openDesk } from "./desk.ts";
-import { whatStartingDoes, type DemoOffice } from "./office.ts";
+import type { DemoOffice } from "./office.ts";
 import { SCENES } from "./scenes.ts";
 import { Plan } from "./Plan.tsx";
 import { BEEN_SECONDS } from "./story.ts";
@@ -52,13 +51,7 @@ export function DemoScreen() {
 
 function Curtain({ industry, state }: { industry: Industry; state: DemoState }) {
   const scene = SCENES[industry.id];
-  const [does, setDoes] = useState<Awaited<ReturnType<typeof whatStartingDoes>> | null>(null);
-  const { back } = useServer();
-  useEffect(() => {
-    whatStartingDoes(scene).then(setDoes, () => undefined);
-  }, [scene, state, back]);
-
-  const problem = state.at === "off" ? (state.problem ?? does?.problem) : undefined;
+  const problem = state.at === "off" ? state.problem : null;
   const doing = doingNow(state);
   return (
     <main className="page">
@@ -77,8 +70,8 @@ function Curtain({ industry, state }: { industry: Industry; state: DemoState }) 
           </div>
           <p className="lead">{scene.lead}</p>
           <p>
-            The people are simulated. Their phones run the same app as the <Link to="/phone">Phone</Link> screen, each with its own key, and talk to this
-            server the way a real one does.
+            The people are simulated. Their phones run the same app as the <Link to="/phone">Phone</Link> screen, each with its own key, and talk to the
+            demo's server the way a real one does.
           </p>
           {problem && (
             <p className="error" role="alert">
@@ -86,7 +79,7 @@ function Curtain({ industry, state }: { industry: Industry; state: DemoState }) 
             </p>
           )}
           <div className="actions">
-            <button className="button" onClick={() => void start(industry.id)} disabled={doing !== null || does?.problem !== undefined}>
+            <button className="button" onClick={() => void start(industry.id)} disabled={doing !== null}>
               {doing ? <span className="spinner" /> : <Icon name="play" />}
               {doing ?? "Start the demo"}
             </button>
@@ -95,18 +88,10 @@ function Curtain({ industry, state }: { industry: Industry; state: DemoState }) 
                 Back to the one that is on
               </Link>
             )}
-            {state.at === "off" && does?.inRules && does.own && (
-              <button className="button secondary" onClick={() => void tidyRules()}>
-                Take the demo out of the rules
-              </button>
-            )}
           </div>
           <p className="quiet small" role="status">
             {state.at === "on" && `This switches off the ${state.phones.length} phones of the demo that is on. `}
-            {does?.inRules === "this"
-              ? `The demo's two zones and its verifier, ${scene.desk}, are in this server's rules already.`
-              : `Starting ${does?.inRules ? "puts" : "adds"} two zones and a verifier, ${scene.desk}, ${does?.inRules ? "in the place of the other demo's in" : "to"} this server's rules and publishes them as the next edition. You can take them out again afterwards.`}
-            {does && !does.own && !does.problem && " It also makes this browser the server's admin, as opening the Admin screen would."}
+            The demo runs whole in this browser, with a server of its own. It changes nothing in your zones, and is gone when you close the page.
           </p>
         </div>
         <Plan scene={scene} />
@@ -149,7 +134,7 @@ function useAnswers({ token, keys }: DemoOffice): Answers {
     const timer = setInterval(() => void load(), 1500);
     return () => clearInterval(timer);
   }, [token]);
-  const checks = useChecks(list, keys);
+  const checks = useChecks(token, list, keys);
   const results = useMemo(() => new Map(list.map((r) => [r.queryId, r])), [list]);
   return { results, checks, problem };
 }
@@ -364,7 +349,7 @@ function Heads({ office, headcountId }: { office: DemoOffice; headcountId: strin
       </p>
       {view && (
         <ol className="counts">
-          <Count h={view} zones={[inner, outer]} keys={keys} headers={headers} />
+          <Count h={view} zones={[inner, outer]} keys={keys} token={token} />
         </ol>
       )}
       <Problem text={problem} />

@@ -5,13 +5,13 @@
 import type { OwnRequest } from "#core/protocol.ts";
 import type { Refusal } from "#core/wire.ts";
 import { reasonText } from "../shared/format.ts";
-import { api, httpProblem } from "../shared/http.ts";
+import { httpProblem, type Call } from "../shared/http.ts";
 
 type Asker = { deviceId: string; signed(what: OwnRequest, time: number): Promise<string> };
 
 // Undefined if the server doesn't know the phone, and so has nothing about it.
-export async function ownRequest<T>(phone: Asker, what: OwnRequest, time: number, query = ""): Promise<T | undefined> {
-  const { status, body } = await api<T | Refusal | null>(what === "erase" ? "POST" : "GET", `/api/devices/${phone.deviceId}/${what}${query}`, {
+export async function ownRequest<T>(call: Call, phone: Asker, what: OwnRequest, time: number, query = ""): Promise<T | undefined> {
+  const { status, body } = await call<T | Refusal | null>(what === "erase" ? "POST" : "GET", `/api/devices/${phone.deviceId}/${what}${query}`, {
     headers: { "x-qg-time": String(time), "x-qg-signature": await phone.signed(what, time) },
     body: what === "erase" ? {} : undefined,
   });

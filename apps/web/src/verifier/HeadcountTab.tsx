@@ -11,9 +11,11 @@ import { Hint } from "../shared/Hint.tsx";
 import { api, describe, httpProblem } from "../shared/http.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { Segmented } from "../shared/Segmented.tsx";
+import { again, pace } from "../shared/server.ts";
 import { serverNow } from "../shared/time.ts";
 import { Badge, Card, Empty, Meter, Note } from "../shared/ui.tsx";
 import { checkCount, type Check } from "./check.ts";
+import { auth } from "./session.ts";
 import { PurposeField, useChoice, ZoneSelect } from "./fields.tsx";
 import { signedHeadcount } from "./signer.ts";
 import { TimeField } from "./TimeField.tsx";
@@ -35,7 +37,7 @@ export function HeadcountTab(props: {
   onSignOut: () => void;
 }) {
   const { token, me, keys, registry, mayAsk, onSignOut } = props;
-  const headers = useMemo(() => ({ authorization: `Bearer ${token}` }), [token]);
+  const headers = useMemo(() => auth(token), [token]);
   const [asked, setAsked] = useState<HeadcountsJson | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -51,11 +53,7 @@ export function HeadcountTab(props: {
     }
   }, [headers, onSignOut]);
 
-  useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), 3000);
-    return () => clearInterval(timer);
-  }, [load]);
+  useEffect(() => again(pace(3000), () => void load()), [load]);
 
   const zones = registry?.zones ?? [];
   return (
@@ -81,7 +79,7 @@ export function HeadcountTab(props: {
           {asked?.headcounts.length ? (
             <ol className="rows">
               {asked.headcounts.map((h) => (
-                <Count key={h.headcountId} h={h} zones={zones} keys={keys} headers={headers} />
+                <Count key={h.headcountId} h={h} zones={zones} keys={keys} token={token} />
               ))}
             </ol>
           ) : (
@@ -197,15 +195,15 @@ function HeadcountForm(props: {
   );
 }
 
-export function Count({ h, zones, keys, headers }: { h: HeadcountView; zones: RegisteredZone[]; keys: DeviceKeys | null; headers: Record<string, string> }) {
+export function Count({ h, zones, keys, token }: { h: HeadcountView; zones: RegisteredZone[]; keys: DeviceKeys | null; token: string }) {
   const { headcountId: id, count, state } = h;
   const [check, setCheck] = useState<Check>({ state: "checking" });
   useEffect(() => {
     if (count === null) return;
     let current = true;
-    void checkCount(id, keys, headers).then((result) => current && setCheck(result));
+    void checkCount(id, keys, token).then((result) => current && setCheck(result));
     return () => void (current = false);
-  }, [id, count, keys, headers]);
+  }, [id, count, keys, token]);
 
   return (
     <li className="count">

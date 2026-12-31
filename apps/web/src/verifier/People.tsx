@@ -16,7 +16,7 @@ import { Icon } from "../shared/Icon.tsx";
 import { Print } from "../shared/Print.tsx";
 import { QrCode } from "../shared/QrCode.tsx";
 import { onThisComputer } from "../shared/server.ts";
-import { hosted, spaceLink } from "../shared/space.ts";
+import { hosted, inThisBrowser, spaceLink } from "../shared/space.ts";
 import { say } from "../shared/toast.tsx";
 import { Badge, Card, Empty, Note, type Tone } from "../shared/ui.tsx";
 import type { IconName } from "../shared/icons.ts";
@@ -330,13 +330,21 @@ type InviteTo = { linkFor: (code: string) => string; onlyHere: boolean };
 function useInviteLink(verifierId: string): InviteTo {
   const door = useDoor();
   const outside = door.state?.open?.addresses[0];
-  const page = hosted ? spaceLink("/phone") : `${onThisComputer() ? (outside ?? location.origin) : location.origin}/phone`;
-  return { linkFor: (code) => inviteLink(page, { verifierId, code }), onlyHere: !hosted && onThisComputer() && !outside };
+  const page = inThisBrowser() ? `${location.origin}/phone` : hosted ? spaceLink("/phone") : `${onThisComputer() ? (outside ?? location.origin) : location.origin}/phone`;
+  return { linkFor: (code) => inviteLink(page, { verifierId, code }), onlyHere: inThisBrowser() || (!hosted && onThisComputer() && !outside) };
 }
 
 const OnlyHere = ({ links = "this link only works" }) => (
   <Note tone="wait">
-    So far {links} in a browser on this computer. <Link to="/connect">Let phones in</Link> first, and it will work on phones on the same Wi-Fi.
+    {hosted ? (
+      <>
+        So far {links} in this browser. <Link to="/account">Create an account</Link> first, and it will work on any phone.
+      </>
+    ) : (
+      <>
+        So far {links} in a browser on this computer. <Link to="/connect">Let phones in</Link> first, and it will work on phones on the same Wi-Fi.
+      </>
+    )}
   </Note>
 );
 

@@ -33,7 +33,7 @@ async function firstNamed(verifierId: string, results: ResultJson[]): Promise<Ma
 async function look(token: string, result: ResultJson): Promise<Order | undefined> {
   const { logged } = await get<LoggedAnswerJson>(`/api/queries/${result.queryId}/log`, auth(token));
   if (!logged) return undefined; // not signed yet
-  const edition = await fetchEdition(result.edition!);
+  const edition = await fetchEdition(token, result.edition!);
   if (typeof edition === "string") return { state: "wrong", reason: edition };
   const { logKey } = edition.registry;
   if (!logKey) return { state: "unnamed" };

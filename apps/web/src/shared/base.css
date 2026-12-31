@@ -4,7 +4,11 @@
 
 @import "./fonts.css";
 
-:root {
+/* For phones older than light-dark(), the build turns each colour into one that is settled where
+   it is declared. So every part that has a theme of its own declares them again. */
+:root,
+.night,
+.on-paper {
   /* paper: what things stand on */
   --paper: light-dark(#f3f5f9, #0b1120);
   --card: light-dark(#ffffff, #121a2d);
@@ -41,7 +45,9 @@
 
   --shadow: 0 1px 2px light-dark(rgb(20 29 51 / 0.06), rgb(0 0 0 / 0.4));
   --shadow-high: 0 18px 48px -12px light-dark(rgb(16 27 59 / 0.28), rgb(0 0 0 / 0.75)), 0 2px 8px light-dark(rgb(16 27 59 / 0.08), rgb(0 0 0 / 0.5));
+}
 
+:root {
   --font: "Overpass QG", "Segoe UI", system-ui, sans-serif;
   --mono: "Overpass Mono QG", ui-monospace, "Cascadia Mono", monospace;
 
@@ -64,6 +70,11 @@
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* On the ink every colour is its dark-theme one, in both themes. */
+.night {
   color-scheme: dark;
 }
 

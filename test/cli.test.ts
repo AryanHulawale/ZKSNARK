@@ -159,6 +159,19 @@ test("a receipt is saved, and checked without a server", async () => {
   assert.equal((await run(null, ["check", inFolder("nothing.json")])).status, 2);
 });
 
+// They are random, so one in 64 begins with a dash, as an option does.
+test("an id that begins with a dash is still an id", async () => {
+  const w = await running();
+  const [question, phone] = ["-kE2x9_aLq7Zt0bV4mNc8w", `--${"aB3-".repeat(10)}x`];
+  for (const args of [["receipt", question], ["receipt", question, "--out", inFolder("dash.json")]]) {
+    const { status, err } = await run(w, args);
+    assert.equal(status, 1, err); // understood, but there's no such question
+  }
+  const asked = await run(w, ["ask", "--phone", phone, "--zone", "site-a", "--last", "15m"]);
+  assert.equal(asked.status, 1, asked.err);
+  assert.equal((await run(w, ["receipt", "-k"])).status, 2);
+});
+
 test("what it doesn't understand, it says, with status 2", async () => {
   const w = await running();
   const wrong = async (args: string[], says: RegExp, settings: typeof w | null = w) => {

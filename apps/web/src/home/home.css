@@ -20,7 +20,6 @@
 }
 
 .home-top .home-wide {
-  color-scheme: dark;
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -29,6 +28,10 @@
 
 .home-top .brand .seal {
   color: #b9c8fb;
+}
+
+.home-top .button {
+  white-space: nowrap;
 }
 
 .home-top nav {
@@ -92,10 +95,6 @@
   margin: 1.35rem 0 1.9rem;
   color: #c9d3ec;
   font-size: 1.1875rem;
-}
-
-.hero-words {
-  color-scheme: dark;
 }
 
 .hero-words .button {
@@ -632,6 +631,13 @@
 
   .rings {
     max-width: 28rem;
+  }
+}
+
+/* The way into the demo is just below, at the size of a thumb. */
+@media (max-width: 30rem) {
+  .home-top .button.secondary + .button {
+    display: none;
   }
 }
 

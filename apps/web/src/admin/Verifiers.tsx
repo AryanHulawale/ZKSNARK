@@ -13,6 +13,7 @@ import { Fingerprint } from "../shared/Fingerprint.tsx";
 import { day } from "../shared/format.ts";
 import { describe, httpProblem } from "../shared/http.ts";
 import { Icon } from "../shared/Icon.tsx";
+import { hosted, inThisBrowser } from "../shared/space.ts";
 import { serverNow } from "../shared/time.ts";
 import { say } from "../shared/toast.tsx";
 import { Badge, Card, Empty, Note, PageHead } from "../shared/ui.tsx";
@@ -88,7 +89,7 @@ export function Verifiers(props: {
           </Empty>
         ) : (
           <div className="table-scroll">
-            <table className="table verifiers">
+            <table className="table verifiers stacks">
               <thead>
                 <tr>
                   <th scope="col">Verifier</th>
@@ -398,12 +399,29 @@ function ShowToken({ name, token, onClose }: Token & { onClose: () => void }) {
       <Note tone="wait">It is shown only this once.</Note>
       <Copyable value={token} what="Token" />
       <ol className="token-steps">
-        <li>Give it to them, and to nobody else.</li>
-        <li>
-          They open <strong>Verifier</strong> on their computer and sign in with it.
-        </li>
-        <li>Their key shows up here, for you to approve.</li>
+        {inThisBrowser() ? (
+          <>
+            <li>Copy it, and open <strong>Verifier</strong> in this same browser.</li>
+            <li>Sign in with it.</li>
+            <li>Come back here, and approve the key that shows up.</li>
+          </>
+        ) : (
+          <>
+            <li>Give it to them, and to nobody else.</li>
+            <li>
+              They open <strong>Verifier</strong> {hosted ? "by the link under Use a real phone" : "on their computer"} and sign in with it.
+            </li>
+            <li>Their key shows up here, for you to approve.</li>
+          </>
+        )}
       </ol>
+      {hosted && (
+        <Note tone="info">
+          {inThisBrowser()
+            ? "It works only in this browser. To have somebody ask from another device, create an account, and add them under Users."
+            : "Easier: add them under Users, and they sign in with a username on any device."}
+        </Note>
+      )}
     </Dialog>
   );
 }

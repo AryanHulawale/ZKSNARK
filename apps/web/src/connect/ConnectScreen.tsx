@@ -10,7 +10,7 @@ import { Icon } from "../shared/Icon.tsx";
 import { QrCode } from "../shared/QrCode.tsx";
 import { Segmented } from "../shared/Segmented.tsx";
 import { onThisComputer } from "../shared/server.ts";
-import { hosted, spaceLink } from "../shared/space.ts";
+import { hosted, inThisBrowser, spaceLink } from "../shared/space.ts";
 import { Badge, Card, Empty, Note, PageHead } from "../shared/ui.tsx";
 import "./connect.css";
 
@@ -31,22 +31,48 @@ const THEN: Record<Use, string> = {
 };
 
 export function ConnectScreen() {
-  return hosted ? <OverInternet /> : <OverWifi />;
+  if (!hosted) return <OverWifi />;
+  return inThisBrowser() ? <NeedsAccount /> : <OverInternet />;
 }
 
-// On the public website a device needs only the link: it is on HTTPS, and names the space.
+// Without an account everything stays in this browser, so no other device can be part of it.
+const NeedsAccount = () => (
+  <main className="page">
+    <PageHead title="Use a real phone">Record on real phones, and ask them from any computer.</PageHead>
+    <section className="card">
+      <Empty
+        icon="phone"
+        title="Several devices need an account"
+        actions={
+          <>
+            <Link className="button" to="/account">
+              Create an account
+            </Link>
+            <Link className="button secondary" to="/phone">
+              Try the phone on this device
+            </Link>
+          </>
+        }
+      >
+        Without one, your zones, phones and answers are only in this browser. With one, any phone joins by scanning a code. The zones you made here come along.
+      </Empty>
+    </section>
+  </main>
+);
+
+// On the public website a device needs only the link: it is on HTTPS, and names the organisation.
 function OverInternet() {
   const [use, setUse] = useState<Use>("/phone");
   const link = spaceLink(use);
   return (
     <main className="page">
-      <PageHead title="Use a real phone">Open QueryGuard on a phone or a tablet, in the same space as this browser.</PageHead>
+      <PageHead title="Use a real phone">Open QueryGuard on a phone or a tablet, in your organisation.</PageHead>
       <div className="stack">
         <div className="connect">
           <Card title="Scan this with the device">
             <div className="connect-code">
               <Segmented label="What the device is for" name="use" value={use} options={USES} full onChange={setUse} />
-              <QrCode text={link} label="A code that opens QueryGuard in this space" />
+              <QrCode text={link} label="A code that opens QueryGuard in this organisation" />
               <Copyable value={link} what="Address" />
             </div>
           </Card>
@@ -57,7 +83,7 @@ function OverInternet() {
             </ol>
           </Card>
         </div>
-        <Note>Everyone with this link gets into your space. They can't become its admin, but they can add phones. Give it only to people you trust.</Note>
+        <Note>Everyone with this link can add a phone to your organisation. Nobody can change its rules without an admin's password. Give it only to people you trust.</Note>
       </div>
     </main>
   );

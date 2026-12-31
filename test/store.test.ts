@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import os from "node:os";
 import path from "node:path";
+import { toBase64url } from "../packages/core/src/bytes.ts";
 import { auditText, verifyAudit, type AuditEntry } from "../packages/core/src/audit.ts";
 import { isContinued, isIncluded, leafHash } from "../packages/core/src/hashTree.ts";
 import { batchHash } from "../packages/core/src/log.ts";
@@ -672,7 +673,7 @@ test("the log has a hash tree over all its entries, which shows each one's place
     await store.setConsent({ ...grantA, time: 100 + i }, 200 + i);
     const { size, root } = await store.logTree();
     const log = await store.audit();
-    assert.deepEqual({ size, root }, { size: i + 1, root: treeOver(log.map((e) => leafOf(e.hash).toString("base64url"))).root });
+    assert.deepEqual({ size, root }, { size: i + 1, root: treeOver(log.map((e) => toBase64url(leafOf(e.hash)))).root });
     roots.push(root);
     for (const e of log) assert.equal(await isIncluded(await leafHash(e.hash), e.seq - 1, size, await store.logPath(e.seq, size), root), true);
     for (const [j, before] of roots.entries()) {
@@ -878,7 +879,7 @@ test("a database from an earlier version is brought up to date in place, and kee
     const old = await store.audit();
     assert.deepEqual(old.map((e) => e.type), ["consent", "question", "answer"]);
     assert.equal((await verifyAudit(old)).ok, true);
-    assert.deepEqual(await store.logTree(), { size: 3, root: treeOver(old.map((e) => leafOf(e.hash).toString("base64url"))).root });
+    assert.deepEqual(await store.logTree(), { size: 3, root: treeOver(old.map((e) => toBase64url(leafOf(e.hash)))).root });
     assert.deepEqual((await store.auditAbout("dev-a")).map((e) => e.seq), [3, 2, 1]);
     assert.ok(entryText(old[0], () => "Site A", []).startsWith(`The owner of phone ${shortId("dev-a")}`), "an old entry holds the id itself");
     assert.deepEqual([(await store.query("q-1"))?.asked, await store.placeOf("dev-a", "111")], [null, undefined], "nobody knows where it was on record");

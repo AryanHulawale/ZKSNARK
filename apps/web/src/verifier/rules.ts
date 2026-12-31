@@ -9,16 +9,17 @@
 import { verifyRegistry, type SignedRegistry } from "#core/registry.ts";
 import type { EditionJson, RegistryJson } from "#core/wire.ts";
 import { get } from "../shared/http.ts";
+import { auth } from "./session.ts";
 import { storage } from "./signer.ts";
 
 export type Rules = { authorizer: string | null; registry: SignedRegistry | null; problem?: string };
 
-const editions = new Map<number, Promise<EditionJson>>(); // an edition never changes
+const editions = new Map<string, Promise<EditionJson>>(); // by server and number: an edition never changes
 
 const known = async () => (await storage.read<string[]>("authorizers")) ?? [];
 
-export async function fetchRules(): Promise<Rules> {
-  const { authorizer, registry } = await get<RegistryJson>("/api/registry");
+export async function fetchRules(token: string): Promise<Rules> {
+  const { authorizer, registry } = await get<RegistryJson>("/api/registry", auth(token));
   if (!registry || !authorizer) return { authorizer, registry: null };
   if (!(await verifyRegistry(authorizer, registry))) {
     return { authorizer, registry: null, problem: "The admin's signature on them doesn't match, so phones will refuse them. Tell the admin." };
@@ -29,11 +30,12 @@ export async function fetchRules(): Promise<Rules> {
 }
 
 // The edition with this number, if an authorizer this browser knows signed it.
-export async function fetchEdition(version: number): Promise<EditionJson | string> {
-  let edition = editions.get(version);
+export async function fetchEdition(token: string, version: number): Promise<EditionJson | string> {
+  const key = `${token} ${version}`;
+  let edition = editions.get(key);
   if (!edition) {
-    editions.set(version, (edition = get<EditionJson>(`/api/registry/${version}`)));
-    edition.catch(() => editions.delete(version)); // ask again next time
+    editions.set(key, (edition = get<EditionJson>(`/api/registry/${version}`, auth(token))));
+    edition.catch(() => editions.delete(key)); // ask again next time
   }
   const { authorizer, registry } = await edition;
   if (registry.version !== version || !(await verifyRegistry(authorizer, registry))) return "The rules it was judged by aren't signed as they should be.";

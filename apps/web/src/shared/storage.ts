@@ -2,6 +2,8 @@
 // IndexedDB, one database for each app. Key pairs are kept as CryptoKeys (the private half
 // can sign but can't be read out); big integers are kept as they are.
 
+import { currentSpace, hosted } from "./space.ts";
+
 const STORE = "kv";
 
 export type Storage = {
@@ -14,12 +16,21 @@ export type Storage = {
   keep(): Promise<void>; // asks the browser not to clear it by itself, as some do when the disk is full or after a week without a visit
 };
 
-export function openStorage(name: string): Storage {
+// Each organisation this browser has been in has storage of its own, apart from what the
+// visitor had before.
+const inSpace = (name: string, space = hosted ? currentSpace() : undefined) => (space ? `${name} ${space}` : name);
+
+export const openStorage = (name: string): Storage => open(() => inSpace(name));
+
+// In the storage of an organisation this browser is about to enter, or to leave.
+export const storageIn = (name: string, space: string): Storage => open(() => inSpace(name, space));
+
+function open(name: () => string): Storage {
   let opened: Promise<IDBDatabase> | null = null;
 
   const database = () =>
     (opened ??= new Promise((resolve, reject) => {
-      const request = indexedDB.open(name, 1);
+      const request = indexedDB.open(name(), 1);
       request.onupgradeneeded = () => request.result.createObjectStore(STORE);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);

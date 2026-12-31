@@ -1,10 +1,12 @@
 // The frame's list of screens: down the side of a wide window, in a drawer on a narrow one.
 
+import { useMe } from "../account/account.ts";
 import { Link } from "../router.tsx";
 import { Icon } from "../shared/Icon.tsx";
 import { useDemoOn, useRecording } from "../shared/recording.ts";
 import { Seal } from "../shared/Seal.tsx";
 import { useServer } from "../shared/server.ts";
+import { hosted, inThisBrowser } from "../shared/space.ts";
 import { useParts } from "./parts.ts";
 import type { Part } from "./places.ts";
 import { offered, screenAt, type Screen } from "./screens.ts";
@@ -22,7 +24,7 @@ export const Brand = () => (
 export function SideNav({ path, onSearch }: { path: string; onSearch: () => void }) {
   const current = screenAt(path);
   return (
-    <div className="side-in">
+    <div className="side-in night">
       <Brand />
       <button className="side-search" onClick={onSearch}>
         <Icon name="search" size={16} />
@@ -35,7 +37,7 @@ export function SideNav({ path, onSearch }: { path: string; onSearch: () => void
             <p className="side-group">{group}</p>
             <ul>
               {offered()
-                .filter((s) => s.group === group)
+                .filter((s) => s.group === group && s.to !== "/account") // which is at the foot
                 .map((s) => (
                   <Entry key={s.to} screen={s} path={path} open={s === current} />
                 ))}
@@ -43,6 +45,7 @@ export function SideNav({ path, onSearch }: { path: string; onSearch: () => void
           </div>
         ))}
       </nav>
+      {hosted && <Who />}
       <div className="side-foot">
         <ServerState />
         <ThemeSwitch />
@@ -91,8 +94,29 @@ function PartLink({ part, path, waiting }: { part: Part; path: string; waiting: 
   );
 }
 
+// Who is signed in, or the way to do so.
+function Who() {
+  const me = useMe();
+  return (
+    <Link className="side-who" to="/account">
+      <Icon name="key" />
+      <span>
+        <strong>{me ? me.organisation : "Sign in"}</strong>
+        <span>{me ? me.name : inThisBrowser() ? "or create an account" : "You joined by a link"}</span>
+      </span>
+    </Link>
+  );
+}
+
 function ServerState() {
   const { up } = useServer();
+  if (inThisBrowser())
+    return (
+      <p className="server-state">
+        <span className="dot" />
+        In this browser
+      </p>
+    );
   return (
     <p className={up === false ? "server-state off" : "server-state"}>
       <span className="dot" />

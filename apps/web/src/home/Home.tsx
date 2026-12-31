@@ -7,6 +7,7 @@ import { Icon, type IconName } from "../shared/Icon.tsx";
 import { LinkGrid } from "../shared/LinkGrid.tsx";
 import { Seal } from "../shared/Seal.tsx";
 import { canInvite } from "../shared/server.ts";
+import { hosted } from "../shared/space.ts";
 import { Badge } from "../shared/ui.tsx";
 import { offered } from "../shell/screens.ts";
 import { ThemeSwitch } from "../shell/SideNav.tsx";
@@ -34,7 +35,7 @@ export function Home() {
   return (
     <div className="home">
       <header className="home-top">
-        <div className="home-wide">
+        <div className="home-wide night">
           <Link className="brand" to="/">
             <Seal value="queryguard" size={28} detail="small" label="" />
             QueryGuard
@@ -47,6 +48,11 @@ export function Home() {
             ))}
           </nav>
           <ThemeSwitch />
+          {hosted && (
+            <Link className="button secondary compact" to="/account">
+              Sign in
+            </Link>
+          )}
           <Link className="button compact" to="/demo">
             Open the demo
           </Link>
@@ -59,7 +65,7 @@ export function Home() {
             <Seal value="queryguard" size={1080} label="" />
           </div>
           <div className="home-wide">
-            <div className="hero-words">
+            <div className="hero-words night">
               <h1>Prove a phone was inside an area, without sending where it was.</h1>
               <p>
                 QueryGuard keeps location readings on the phone. Someone it allows can ask about a place and a time, and gets a zero-knowledge

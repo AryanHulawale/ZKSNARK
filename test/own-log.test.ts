@@ -84,7 +84,7 @@ test("a log that was rewritten gives itself away, with both of its signatures to
   w.at(T0 + 470);
   const log = await phoneLog(w as World, phone, seen.head.size);
   // The same server, with its own key, signs a log that leaves something out.
-  const own = makeLogKey();
+  const own = await makeLogKey();
   const before: Seen = { key: own.publicKey, since: T0 + 400, head: await signHead(own.privateKey, seen.head) };
   const rewritten = { ...log, key: own.publicKey, head: await signHead(own.privateKey, { ...log.head, root: log.entries[0].hash }) };
   const { reading, seen: kept } = await readOwnLog(rewritten, { seen: before, logKey: own.publicKey, now: T0 + 470, questions });
@@ -99,13 +99,13 @@ test("without the log's key in the rules, or with another one, nothing is checke
   const log = await phoneLog(w as World, phone, seen.head.size);
   const unnamed = await readOwnLog(log, { seen, logKey: undefined, now: T0 + 470, questions });
   assert.deepEqual([unnamed.reading.problem, unnamed.reading.entries.length, unnamed.reading.missing], ["no-key", 3, []]);
-  const other = await readOwnLog(log, { seen, logKey: makeLogKey().publicKey, now: T0 + 470, questions });
+  const other = await readOwnLog(log, { seen, logKey: (await makeLogKey()).publicKey, now: T0 + 470, questions });
   assert.equal(other.reading.problem, "other-key");
   assert.deepEqual([unnamed.seen, other.seen], [seen, seen]);
   assert.equal(logKey, log.key);
 
   // Rules that name another key are about another log, which is followed from now on.
-  const own = makeLogKey();
+  const own = await makeLogKey();
   const moved = await readOwnLog(
     { key: own.publicKey, head: await signHead(own.privateKey, { ...log.head, size: 1 }), growth: null, entries: [] },
     { seen, logKey: own.publicKey, now: T0 + 470, questions },

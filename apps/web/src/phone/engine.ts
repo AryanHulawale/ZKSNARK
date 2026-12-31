@@ -22,10 +22,11 @@ import { hides, NO_PRIVACY, privatePlace, recordsAt, type Privacy, type Quiet } 
 import { queryFromJson, type PhoneResponse, type Query, type Span } from "#core/protocol.ts";
 import { scannedCode, SLOT_SECONDS, type Scanned } from "#core/siteCode.ts";
 import type { ConsentView, ErasedJson, InboxJson, PhoneDataJson, RegistryJson } from "#core/wire.ts";
-import { api, describe, get, type Reply } from "../shared/http.ts";
+import { api, describe, get, type Reply, type Call } from "../shared/http.ts";
 import { distance, lasting, plural, ratedText, reasonText, REFUSED, spanText } from "../shared/format.ts";
 import { loadOrMakeKeys } from "../shared/keyring.ts";
 import { prove } from "../shared/proving.ts";
+import { pace } from "../shared/server.ts";
 import { needSecurePage, type Storage } from "../shared/storage.ts";
 import { DEFAULT_VIEW } from "../shared/tiles.ts";
 import { Gps } from "./gps.ts";
@@ -157,11 +158,13 @@ export type PhoneOptions = {
   keep: Storage; // where the phone keeps everything
   own?: boolean; // this browser's own phone, not a simulated one in the demo: open once, and it takes site codes from the address
   settings?: Partial<Settings>; // to begin with
+  call?: Call; // how it reaches its server, if that is another than this page's
   been?: { seconds: number; from?: Point }; // a simulated phone that has been recording where it is for a while; with `from`, it jumped there halfway
 };
 
 export class PhoneEngine {
   readonly #keep: Storage;
+  readonly #call: Call;
   readonly #history: History;
   readonly #own: boolean;
   readonly #been: PhoneOptions["been"];
@@ -215,8 +218,9 @@ export class PhoneEngine {
   #member = { time: 0, refused: false }; // the last choice about headcounts the server was told
   #nextLog: { at: number; key: string | undefined } = { at: 0, key: undefined }; // when to read the server's log again
 
-  constructor({ keep, own = false, settings, been }: PhoneOptions) {
+  constructor({ keep, own = false, settings, been, call = api }: PhoneOptions) {
     this.#keep = keep;
+    this.#call = call;
     this.#history = new History(keep);
     this.#own = own;
     this.#been = been;
@@ -267,6 +271,7 @@ export class PhoneEngine {
       this.#headcounts = new Headcounts({
         phone: this.#device,
         guard: this.#queryGuard,
+        call: this.#call,
         now: () => this.#serverTime,
         nameOf: (verifierId) => this.#nameOf(verifierId),
         save: () => this.#saveGuard(),
@@ -295,7 +300,7 @@ export class PhoneEngine {
       this.#timers.push(
         setInterval(() => void this.#run(() => this.#record()), RECORD_EVERY_MS),
         setInterval(() => void this.#run(() => this.#seal()), SEAL_EVERY_MS),
-        setInterval(() => void this.#run(() => this.#poll()), POLL_EVERY_MS),
+        setInterval(() => void this.#run(() => this.#poll()), this.#own ? pace(POLL_EVERY_MS) : POLL_EVERY_MS),
         setInterval(() => this.#showPosition(), MOVE_EVERY_MS),
       );
       if (this.#been) void this.#run(() => this.#pretend(this.#been!));
@@ -336,7 +341,7 @@ export class PhoneEngine {
   // the server's clock. Throws if the server can't be reached.
   async #register(): Promise<void> {
     if (this.#registered) return;
-    const registered = await api("POST", "/api/devices", { body: { publicKey: this.#publicKey } });
+    const registered = await this.#call("POST", "/api/devices", { body: { publicKey: this.#publicKey } });
     if (registered.status === 410) {
       throw new ErasedError("The server has erased this phone, which only this phone could ask for. To start again as a new one, press Forget this phone on the Records tab.");
     }
@@ -372,7 +377,7 @@ export class PhoneEngine {
   // server can't be reached, and then the last measurement stands.
   async #measureClock(): Promise<boolean> {
     try {
-      const health = await api<{ time: number }>("GET", "/api/health");
+      const health = await this.#call<{ time: number }>("GET", "/api/health");
       if (health.status !== 200) throw new Error(`The server isn't working right now (HTTP ${health.status}).`);
       this.#set({ clockSkew: health.body.time - now(), away: false });
       return true;
@@ -494,7 +499,7 @@ export class PhoneEngine {
     await this.#register();
     for (const commitment of await phone.pendingCommitments()) {
       const { readings } = commitment.integrity;
-      const sent = await api<{ reason?: string; seq?: number; late?: boolean }>("POST", "/api/commitments", { body: commitment });
+      const sent = await this.#call<{ reason?: string; seq?: number; late?: boolean }>("POST", "/api/commitments", { body: commitment });
       if (sent.status === 200) {
         const { seq, late } = sent.body; // `seq`: the server's number for it, to compare with questions
         phone.accepted(commitment.root, seq, late);
@@ -534,7 +539,7 @@ export class PhoneEngine {
       await this.#register();
       await this.#sendSealed();
       const time = now();
-      inbox = await api<InboxJson>("GET", `/api/devices/${phone.deviceId}/inbox`, {
+      inbox = await this.#call<InboxJson>("GET", `/api/devices/${phone.deviceId}/inbox`, {
         headers: { "x-qg-time": String(time), "x-qg-signature": await phone.inboxSignature(time) },
       });
     } catch (error) {
@@ -601,7 +606,7 @@ export class PhoneEngine {
     this.#nextLog = { at: now() + RETRY_LOG_AFTER, key: registry?.logKey };
     if (!registry) return;
     const seen = await this.#keep.read<Seen>("log-seen");
-    const offered = await ownRequest<OwnLogJson>(this.#phone, "log", this.#serverTime, seen ? `?since=${seen.head.size}` : "");
+    const offered = await ownRequest<OwnLogJson>(this.#call, this.#phone, "log", this.#serverTime, seen ? `?since=${seen.head.size}` : "");
     if (!offered) return;
     const skew = this.#snapshot.clockSkew ?? 0;
     const questions = [
@@ -629,7 +634,7 @@ export class PhoneEngine {
   // to take them on; if it doesn't, the ones it has stay in force.
   async #learnRules(version: number | null): Promise<void> {
     if (version === this.#offered) return;
-    const { authorizer, registry } = await get<RegistryJson>("/api/registry");
+    const { authorizer, registry } = await get<RegistryJson>("/api/registry", undefined, this.#call);
     const trusted = this.#guard.authorizer;
     const [before, had] = [this.#guard.registry, this.#keeping];
     let offer: Offer | null = null;
@@ -660,7 +665,7 @@ export class PhoneEngine {
       const invite = granted ? this.#takenUp[verifierId] : undefined;
       if ((granted === (theirs?.granted ?? false) && !invite) || this.#refusedChoices.has(verifierId)) continue;
       const signed = await this.#phone.consent(verifierId, granted ? "grant" : "revoke", Math.max(now(), (theirs?.time ?? 0) + 1), invite);
-      const { status, body } = await api<{ reason?: string }>("POST", "/api/consents", { body: signed });
+      const { status, body } = await this.#call<{ reason?: string }>("POST", "/api/consents", { body: signed });
       const who = this.#nameOf(verifierId);
       if (status === 200) {
         this.#serverConsents = [...this.#serverConsents.filter((c) => c !== theirs), { verifierId, granted, time: signed.time }];
@@ -696,7 +701,7 @@ export class PhoneEngine {
     await this.#saveState();
     const time = Math.max(now(), this.#member.time + 1);
     const signed = await this.#phone.beCounted(counted, time);
-    const { status, body } = await api<{ reason?: string }>("POST", "/api/members", { body: signed });
+    const { status, body } = await this.#call<{ reason?: string }>("POST", "/api/members", { body: signed });
     if (status === 200) {
       this.#member.time = time;
       await this.#log({
@@ -794,7 +799,7 @@ export class PhoneEngine {
   }
 
   async #send(response: PhoneResponse): Promise<Receipt> {
-    const { status, body } = await api<Receipt>("POST", "/api/responses", { body: response });
+    const { status, body } = await this.#call<Receipt>("POST", "/api/responses", { body: response });
     if (status !== 200 && status !== 409) throw new Error(`The server couldn't take the answer (HTTP ${status}).`);
     return body;
   }
@@ -928,7 +933,7 @@ export class PhoneEngine {
   // phone keeps, and what the server has. `whole` is false if the server couldn't say.
   keepsake = async (): Promise<{ file: object; whole: boolean }> => {
     const none: PhoneDataJson | "nothing" = "nothing";
-    const onServer = await ownRequest<PhoneDataJson>(this.#phone, "data", this.#serverTime).then((data) => data ?? none, () => undefined);
+    const onServer = await ownRequest<PhoneDataJson>(this.#call, this.#phone, "data", this.#serverTime).then((data) => data ?? none, () => undefined);
     const file = keepsake(this.#phone.deviceId, now(), this.#phone.state, this.#guard.state, this.#snapshot.privacy, this.#snapshot.log, onServer);
     return { file, whole: onServer !== undefined };
   };
@@ -1014,7 +1019,7 @@ export class PhoneEngine {
     await this.#run(async () => {
       try {
         const nothing: ErasedJson = { ok: true, permissions: 0, batches: 0, answers: 0, until: null };
-        const erased = onlyHere ? null : ((await ownRequest<ErasedJson>(this.#phone, "erase", this.#serverTime)) ?? nothing);
+        const erased = onlyHere ? null : ((await ownRequest<ErasedJson>(this.#call, this.#phone, "erase", this.#serverTime)) ?? nothing);
         await this.#keep.wipe();
         this.#set({ phase: "forgotten", erased });
       } catch (error) {

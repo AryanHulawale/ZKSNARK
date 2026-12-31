@@ -1,4 +1,4 @@
-// Somebody's link leads to their space, and this browser has one already.
+// Somebody's link leads into their organisation, and this browser is in another one.
 
 import { Empty } from "../shared/ui.tsx";
 import "./shell.css";
@@ -9,19 +9,19 @@ export function JoinSpace({ onJoin, onStay }: { onJoin: () => void; onStay: () =
       <div className="card">
         <Empty
           icon="qr"
-          title="Join the space this link leads to?"
+          title="Join the organisation this link leads to?"
           actions={
             <>
               <button className="button" onClick={onJoin}>
                 Join it
               </button>
               <button className="button secondary" onClick={onStay}>
-                Stay in mine
+                Stay where I am
               </button>
             </>
           }
         >
-          This browser already has a QueryGuard space, with its own zones and phones. If you join another one, you leave yours. Only join a space of
+          This browser is in another organisation already. If you join this one, it leaves that, and you sign in again to go back. Only join
           somebody you know.
         </Empty>
       </div>

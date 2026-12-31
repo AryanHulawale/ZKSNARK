@@ -23,7 +23,7 @@ export default defineConfig(async ({ command, isPreview }) => {
       outDir: "dist",
       emptyOutDir: true,
       target: "es2022",
-      cssTarget: ["chrome123", "firefox120", "safari17.5"], // the first with light-dark(), which the two themes are written in
+      cssTarget: ["chrome105", "firefox121", "safari16"], // phones from about 2022; light-dark() is written out for them
     },
   };
 });

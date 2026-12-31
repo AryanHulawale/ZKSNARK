@@ -55,7 +55,7 @@ function askerFor(verifierId: string, office: () => Office): Asker {
       return { problem: reply.body?.reason ?? "" };
     },
     answersAbout: ({ tStart, tEnd }: Window) => allAnswers(office().token, { from: tStart, to: tEnd }),
-    check: (answer) => checkOnce(answer, office().keys),
+    check: (answer) => checkOnce(office().token, answer, office().keys),
   };
 }
 

@@ -7,7 +7,7 @@ import type { HeadcountIgnored, QueryGuard } from "#core/guard.ts";
 import type { ProverDevice } from "#core/prover.ts";
 import type { EntriesJson, OpenHeadcount } from "#core/wire.ts";
 import { headcountText } from "../shared/format.ts";
-import { api } from "../shared/http.ts";
+import type { Call } from "../shared/http.ts";
 import { circuitFiles } from "../shared/proving.ts";
 
 const MAX_SHOWN = 10;
@@ -24,6 +24,7 @@ export type HeadcountItem = {
 type Needs = {
   phone: ProverDevice;
   guard: QueryGuard;
+  call: Call; // to the phone's server
   now: () => number; // by the server's clock
   nameOf: (verifierId: string) => string;
   save: () => Promise<void>; // the guard's state
@@ -104,7 +105,7 @@ export class Headcounts {
   }
 
   async #count(headcount: OpenHeadcount): Promise<void> {
-    const { phone, guard, now, save, log } = this.#needs;
+    const { phone, guard, call, now, save, log } = this.#needs;
     const id = headcount.headcountId;
     this.#status(id, "counting");
     const address = `/api/headcounts/${id}`;
@@ -118,11 +119,11 @@ export class Headcounts {
         save,
         // With what a proof takes, so that loading those files says nothing either.
         entries: async () => {
-          const [list] = await Promise.all([api<EntriesJson>("GET", `${address}/entries`), circuitFiles("headcount")]);
+          const [list] = await Promise.all([call<EntriesJson>("GET", `${address}/entries`), circuitFiles("headcount")]);
           return list.status === 200 ? list.body.entries : undefined;
         },
         send: async (mark) => {
-          const { status, body } = await api<{ ok: boolean; reason?: string }>("POST", `${address}/marks`, { body: mark });
+          const { status, body } = await call<{ ok: boolean; reason?: string }>("POST", `${address}/marks`, { body: mark });
           sent = mark;
           return status === 404 ? { ok: false, reason: "expired" } : body;
         },

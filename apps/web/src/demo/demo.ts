@@ -5,8 +5,8 @@ import { describe } from "../shared/http.ts";
 import { setDemoOn } from "../shared/recording.ts";
 import type { Round } from "../verifier/sheet.ts";
 import type { IndustryId } from "../industries/list.ts";
-import { eraseOld, switchOff, switchOn, type CrowdPhone } from "./crowd.ts";
-import { leaveRules, openOffice, type DemoOffice } from "./office.ts";
+import { switchOff, switchOn, type CrowdPhone } from "./crowd.ts";
+import { openOffice, type DemoOffice } from "./office.ts";
 
 // How far the viewer has got, kept here so that it is still there after a look at another
 // screen.
@@ -42,7 +42,7 @@ export function tell(patch: Partial<Story>): void {
   if (state.at === "on") set({ ...state, story: { ...state.story, ...patch } });
 }
 
-// One tab at a time: a second demo would take the first one's place in the rules.
+// One tab at a time: two would share a desk, and a small phone has enough to do with one.
 let letGo: (() => void) | undefined;
 
 function onlyDemo(): Promise<boolean> {
@@ -62,7 +62,7 @@ export async function start(industry: IndustryId): Promise<void> {
     if (!(await onlyDemo())) throw new Error("The demo is already on in another tab. Use that one, or stop it there first.");
     const office = await openOffice(industry);
     set({ at: "starting", industry, step: "phones" });
-    const phones = await switchOn(office.scene, office.inner);
+    const phones = await switchOn(office.scene, office.inner, office.call);
     set({ at: "on", office, phones, story: { chosen: phones[0].person.name, round: null, headcountId: null, guesses: {} } });
   } catch (error) {
     letGo?.();
@@ -77,17 +77,6 @@ export async function stop(): Promise<void> {
   await switchOff(phones);
   letGo?.();
   set({ at: "off", problem: null });
-}
-
-// Take a demo's zones and verifier out of the rules again.
-export async function tidyRules(): Promise<void> {
-  try {
-    await eraseOld();
-    await leaveRules();
-    set({ at: "off", problem: null });
-  } catch (error) {
-    set({ at: "off", problem: describe(error) });
-  }
 }
 
 // In development, new code can't take over from phones that are on: start the page again.

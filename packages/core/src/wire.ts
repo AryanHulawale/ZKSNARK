@@ -175,5 +175,5 @@ export type Refusal = { ok: false; reason: string; problem?: string; root?: stri
 
 // On a public website each visitor has a server of their own (apps/api/src/spaces.ts), named
 // by this cookie: 128 random bits, base64url.
-export const SPACE_COOKIE = "qg_space";
+export const SPACE_COOKIE = "qg_organisation";
 export const SPACE = /^[A-Za-z0-9_-]{22}$/;

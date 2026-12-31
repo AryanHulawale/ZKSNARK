@@ -2,6 +2,7 @@
 
 import { INDUSTRIES } from "../industries/list.ts";
 import type { IconName } from "../shared/icons.ts";
+import { hosted } from "../shared/space.ts";
 
 export type Part = { to: string; name: string; short?: string; icon: IconName }; // `short` for the bar at the foot of a phone's screen
 
@@ -27,6 +28,7 @@ export const ADMIN_PARTS: readonly Part[] = [
   { to: "/admin/zones", name: "Zones", icon: "map" },
   { to: "/admin/verifiers", name: "Verifiers", icon: "people" },
   { to: "/admin/limits", name: "Limits", icon: "limits" },
+  ...(hosted ? [{ to: "/admin/users", name: "Users", icon: "key" } as const] : []),
   { to: "/admin/log", name: "Audit log", icon: "log" },
 ];
 

@@ -6,14 +6,14 @@ import type { DeviceKeys } from "#core/device.ts";
 import type { ResultJson } from "#core/wire.ts";
 import { checkOnce, type Check } from "./check.ts";
 
-export function useChecks(results: ResultJson[], keys: DeviceKeys | null): Record<string, Check> {
+export function useChecks(token: string, results: ResultJson[], keys: DeviceKeys | null): Record<string, Check> {
   const [checks, setChecks] = useState<Record<string, Check>>({});
   useEffect(() => {
     for (const result of results) {
       if (!result.proofs || checks[result.queryId]) continue;
       setChecks((c) => ({ ...c, [result.queryId]: { state: "checking" } }));
-      void checkOnce(result, keys).then((check) => setChecks((c) => ({ ...c, [result.queryId]: check })));
+      void checkOnce(token, result, keys).then((check) => setChecks((c) => ({ ...c, [result.queryId]: check })));
     }
-  }, [results, checks, keys]);
+  }, [token, results, checks, keys]);
   return checks;
 }

@@ -107,3 +107,18 @@ test("every kind of field has a style", () => {
   }
   assert.deepEqual([...without], []);
 });
+
+// On phones older than light-dark() a colour is settled where it is declared (base.css), so
+// a part with a theme of its own has to declare them all again.
+test("every part with a theme of its own declares the colours again", () => {
+  const folder = new URL("../apps/web/src/", import.meta.url);
+  const sheets = readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".css"));
+  const themed = sheets.flatMap((name) => {
+    const text = readFileSync(new URL(name.replaceAll("\\", "/"), folder), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    return [...text.matchAll(/([^{}]+)\{[^{}]*color-scheme:[^{}]*\}/g)].flatMap((m) => m[1]!.split(",").map((s) => s.trim()));
+  });
+  const parts = themed.filter((selector) => !selector.startsWith(":root"));
+  assert.ok(parts.length >= 2, "found no such parts");
+  const declared = /([^{}]+)\{[^{}]*--paper:/.exec(css.replace(/\/\*[\s\S]*?\*\//g, ""))![1]!.split(",").map((s) => s.trim());
+  for (const part of parts) assert.ok(declared.includes(part), `${part} has a theme, but not the colours`);
+});

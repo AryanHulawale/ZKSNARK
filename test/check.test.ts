@@ -502,9 +502,10 @@ test("a receipt can hold the log's part, which shows the phone's batch was there
   const without = await checkReceipt(receipt(), verify);
   assert.ok(without.valid && without.head === null, "one without it shows everything but that");
   const withLog = (log: LoggedJson, edition = rules) => reason({ ...receipt(honest, edition), log });
+  const other = (await makeLogKey()).publicKey;
   assert.match(await withLog({ ...onRecord, batches: [], places: [] }), /isn't on record/);
   assert.match(await withLog({ ...onRecord, answer: { ...onRecord.answer, time: 0 } }), /isn't in the log/);
-  assert.match(await withLog(onRecord, await reissued((r) => void (r.logKey = makeLogKey().publicKey))), /signature on the server's log/);
+  assert.match(await withLog(onRecord, await reissued((r) => void (r.logKey = other))), /signature on the server's log/);
   assert.match(await withLog(onRecord, await reissued((r) => delete r.logKey)), /don't name the key/);
   assert.match(await reason({ ...receipt(away), log: onRecord }), /the question/, "another answer's");
 });

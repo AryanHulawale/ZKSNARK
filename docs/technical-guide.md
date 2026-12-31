@@ -181,7 +181,7 @@ are small files of our own.
 ### Running it
 
 **Docker** with **Caddy** (a web server that arranges HTTPS by itself), or **Vercel** for the public
-demo, with **Redis** if the data should last there. **GitHub Actions** can run every check on each push.
+website, with **Redis** for its accounts. **GitHub Actions** can run every check on each push.
 
 ### What we chose against
 
@@ -751,6 +751,12 @@ minutes, 30 minutes, then hours: nine times in about three days. A system that i
 hashing it 1,000,000 times. For you that is a moment. For somebody trying a billion passphrases it is a
 million times more work. AES-GCM then encrypts the file, and notices any change.
 
+**Signing in without telling the password** (`account.ts`). The browser runs the password through PBKDF2,
+600,000 times, and makes two values from the result with **HKDF**. One goes to the server as the proof,
+which stores only a hash of it. The other never leaves the browser: it locks the user's signing keys
+with AES-GCM. The server keeps the locked keys, so the same admin can sign on any computer, and can't
+open them itself. The session is a random cookie that scripts can't read. The server keeps only its hash.
+
 **Blocking private addresses** (`post.ts`). A verifier chooses where webhooks go, so it could name a
 computer inside the server's own network. That attack is called **SSRF**. The server looks the name up,
 refuses private addresses, and connects to exactly the address it checked.
@@ -795,6 +801,7 @@ It describes itself: `/api/openapi.json` lists every address and field in the Op
 
 | Who | How |
 |---|---|
+| Somebody with an account | A password, of which the server gets only a derived value, then a cookie |
 | Verifier | A token, of which the server stores only a hash, plus a signature on each question |
 | Phone and admin | A signature on each request, good for one minute |
 | Phone in a headcount | Not at all, on purpose |
@@ -840,7 +847,8 @@ One **React** app. The screens:
 | `/industries` | Ready setups for 12 fields of work |
 | `/developers` | For programmers |
 | `/lab` | The attack lab's results |
-| `/connect` | Opening the site on a phone on the same network |
+| `/connect` | Opening the site on a phone |
+| `/account` | Signing in, a new organisation, changing a password |
 
 **How it is made:**
 
@@ -906,16 +914,17 @@ all exist because the lab found a hole.
 |---|---|---|
 | **Laptop** | `npm start`, then http://localhost:3000 | Trying it, demos |
 | **Own server** | Docker, with Caddy for HTTPS | Real use |
-| **Vercel** | A push to GitHub deploys it | A public demo |
+| **Vercel** | A push to GitHub deploys it | A public website with accounts |
 
 **What the build does:** compile the circuits, make their keys (a few minutes, once), then bundle the
 website.
 
 **Vercel is different.** Its servers start and stop all the time and keep no files. So:
 
-- each visitor gets a private **space**, a small QueryGuard of their own. Otherwise the first visitor
-  would become everybody's admin;
-- the data lasts only if a **Redis** database is connected;
+- without an account, the whole server runs **inside the visitor's page** (`apps/web/src/local/`). It is
+  the same rules on a store in memory, kept in IndexedDB. A test sends the same requests to this one and
+  to the real one, and compares the answers. The live demo always works this way;
+- with an account, an **organisation** has a server of its own, kept in a **Redis** database;
 - webhooks and client programs don't work there, because nothing keeps running.
 
 **HTTPS is a must for phones.** Browsers give GPS, camera and keys only to secure pages. On a local
@@ -937,10 +946,11 @@ It was built in steps, each one working before the next began:
 | 7 | One React app, a new look, site codes, headcounts, receipts, the signed log |
 | 8 | Deployment on Vercel |
 | 9 | Ready for real use: backups, limits, teams, industries, webhooks, a client for programs, Docker |
+| 10 | Accounts on the public website, and a server that runs inside the page |
 
 **Three kinds of testing:**
 
-1. **Automatic tests.** 889 in TypeScript and 111 in Python. Many run a whole question with a
+1. **Automatic tests.** 913 in TypeScript and 111 in Python. Many run a whole question with a
    real proof.
 2. **Breaking it on purpose.** A test that can't fail is worthless. So we put mistakes into the code, one
    at a time ("skip the signature check"), and see whether a test notices. This is called **mutation

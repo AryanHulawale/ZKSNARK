@@ -1,5 +1,5 @@
-// The server as Vercel runs it: many short-lived copies, a private space for each visitor,
-// and the data kept elsewhere, if there is an elsewhere.
+// The server as Vercel runs it: many short-lived copies, a private space for each
+// organisation, and the data kept elsewhere.
 
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +16,8 @@ import { siteCodeFrom, siteCodeLink } from "../packages/core/src/siteCode.ts";
 import { shutdown } from "../packages/core/src/zk.ts";
 import { keepFromEnvironment, type Keep } from "../apps/api/src/keep.ts";
 import { Spaces, spaceIn } from "../apps/api/src/spaces.ts";
-import { newSpace as newName, spaceInHash } from "../apps/web/src/shared/space.ts";
+import { spaceInHash } from "../apps/web/src/shared/space.ts";
+import { organisation, sendTo, storage } from "./organisations.ts";
 import { ensureArtifacts } from "../scripts/build.ts";
 import { buildFunction, routes } from "../scripts/vercel.ts";
 
@@ -39,127 +40,125 @@ after(async () => {
 });
 
 const A = "a".repeat(22);
-const B = "b".repeat(22);
-const cookie = (space: string) => ({ cookie: `theme=dark; qg_space=${space}` });
-const ask = (spaces: Spaces, space: string, url: string, body?: object) =>
-  spaces.answer({ method: body ? "POST" : "GET", url, headers: { ...cookie(space), host: "example.vercel.app", ...(body ? { "content-type": "application/json" } : {}) }, body: body ? Buffer.from(JSON.stringify(body)) : undefined });
-const read = async (reply: ReturnType<typeof ask>) => JSON.parse((await reply).body.toString()) as Record<string, unknown>;
-
-// Storage that only takes what follows on from what it has, as the real one does.
-function memory() {
-  const kept = new Map<string, { version: number; data: Uint8Array }>();
-  let clashes = 0;
-  const keep: Keep = {
-    version: async (space) => kept.get(space)?.version ?? 0,
-    load: async (space) => kept.get(space),
-    save: async (space, after, data) => {
-      if ((kept.get(space)?.version ?? 0) !== after) {
-        clashes += 1;
-        return false;
-      }
-      kept.set(space, { version: after + 1, data });
-      return true;
-    },
-  };
-  return { keep, kept, clashes: () => clashes };
-}
 
 test("a space is named by the visitor's cookie, and nothing else will do", () => {
-  assert.equal(spaceIn(`qg_space=${A}`), A);
-  assert.equal(spaceIn(`x=1; qg_space=${A}; y=2`), A);
-  for (const bad of [undefined, "", "qg_space=", "qg_space=../../etc", `qg_space=${A}a`, `not_qg_space=${A}`]) assert.equal(spaceIn(bad), undefined, String(bad));
+  assert.equal(spaceIn(`qg_organisation=${A}`), A);
+  assert.equal(spaceIn(`x=1; qg_organisation=${A}; y=2`), A);
+  for (const bad of [undefined, "", "qg_organisation=", "qg_organisation=../../etc", `qg_organisation=${A}a`, `not_qg_organisation=${A}`]) assert.equal(spaceIn(bad), undefined, String(bad));
 });
 
-test("each visitor is the admin of a space of their own", async () => {
-  const spaces = copy();
+test("each organisation has a space of its own, and only its signed-in admin gets at the rules", async () => {
+  const { keep } = storage();
+  const spaces = copy(keep);
+  const [one, two] = [await organisation(spaces, "one"), await organisation(spaces, "two")];
   const [mine, theirs] = [await createDeviceKeys(), await createDeviceKeys()];
-  assert.deepEqual(await read(ask(spaces, A, "/api/admin/setup")), { needsCode: false });
-  assert.equal((await ask(spaces, A, "/api/admin/claim", { publicKey: mine.publicKey })).status, 200);
-  assert.equal((await read(ask(spaces, B, "/api/registry"))).authorizer, null, "the other space has no admin yet");
-  assert.equal((await ask(spaces, B, "/api/admin/claim", { publicKey: theirs.publicKey })).status, 200);
-  assert.equal((await read(ask(spaces, A, "/api/registry"))).authorizer, mine.publicKey);
-  assert.equal((await ask(spaces, A, "/api/admin/claim", { publicKey: theirs.publicKey })).status, 409, "somebody let in can't take over");
-  assert.deepEqual(await read(ask(spaces, A, "/api/admin/setup")), { needsCode: true });
+  assert.deepEqual((await one.ask("/api/admin/setup")).body, { needsCode: false });
+  assert.equal((await one.ask("/api/admin/claim", { publicKey: mine.publicKey })).status, 200);
+  assert.equal((await two.ask("/api/registry")).body.authorizer, null, "the other space has no admin's key yet");
+  const visitor = sendTo(spaces, { space: one.space });
+  assert.equal((await visitor("/api/registry")).body.authorizer, mine.publicKey, "somebody with the link is in");
+  for (const [url, body] of [["/api/admin/claim", { publicKey: theirs.publicKey }], ["/api/admin/verifiers"], ["/api/registry", {}]] as const) {
+    assert.equal((await visitor(url, body)).status, 401, `${url} without signing in`);
+    assert.equal((await sendTo(spaces, { space: one.space, session: two.session })(url, body)).status, 401, `${url} as another's admin`);
+  }
+  assert.equal((await one.ask("/api/admin/claim", { publicKey: theirs.publicKey })).status, 409, "nor does an admin's password replace the key");
 });
 
-test("a request without a space gets nowhere, except to ask whether the server is up", async () => {
-  const spaces = copy();
-  const bare = (url: string) => spaces.answer({ method: "GET", url, headers: {} });
+test("a request without a space gets nowhere, except to ask whether the server is up and which map to show", async () => {
+  const { keep } = storage();
+  const bare = sendTo(copy(keep), {});
   assert.equal((await bare("/api/registry")).status, 400);
-  assert.equal((await bare("/api/health")).status, 200);
-  assert.equal(JSON.parse((await bare("/api/health")).body.toString()).kept, false, "it says that nothing is kept");
+  assert.deepEqual([(await bare("/api/health")).status, (await bare("/api/health")).body.kept], [200, true]);
+  assert.match(String((await bare("/api/map")).body.url), /^https:/);
 });
 
-test("one address can't open spaces without end, nor take all of the server's time", async () => {
-  const spaces = copy(undefined, 1000);
-  const from = (address: string, space: string) => spaces.answer({ method: "GET", url: "/api/registry", headers: { ...cookie(space), "x-real-ip": address } });
-  const statuses: number[] = [];
-  for (let i = 0; i < 50; i++) statuses.push((await from("203.0.113.7", newName())).status);
-  assert.deepEqual([statuses[0], statuses.at(-1)], [200, 429]);
-  assert.ok(statuses.filter((s) => s === 200).length >= 20, "a class behind one router can each have theirs");
-  assert.equal((await from("203.0.113.8", newName())).status, 200);
+test("a space nobody made isn't there", async () => {
+  const { keep, kept } = storage();
+  const guess = sendTo(copy(keep), { space: A });
+  assert.deepEqual([(await guess("/api/registry")).status, (await guess("/api/registry")).body.error], [404, "no-organisation"]);
+  assert.equal((await guess("/api/devices", { publicKey: (await createDeviceKeys()).publicKey })).status, 404);
+  assert.equal(kept.size, 0);
+});
 
-  assert.equal((await from("203.0.113.9", A)).status, 200);
-  let last = await from("203.0.113.9", A);
-  for (let i = 0; i < 3000 && last.status === 200; i++) last = await from("203.0.113.9", A);
+test("without storage there are no organisations, and the website says so", async () => {
+  const bare = sendTo(copy(), { space: A });
+  assert.equal((await bare("/api/health")).body.kept, false);
+  for (const [url, body] of [["/api/registry"], ["/api/account/sign-up", {}], ["/api/account/me"]] as const) {
+    const { status, body: said } = await bare(url, body);
+    assert.deepEqual([status, said.error], [503, "no-storage"], url);
+  }
+});
+
+test("one address can't try spaces without end, nor take all of the server's time", async () => {
+  const { keep } = storage();
+  const spaces = copy(keep, 1000);
+  const statuses: number[] = [];
+  for (let i = 0; i < 80; i++) statuses.push((await sendTo(spaces, { space: String(i).padStart(22, "x"), address: "203.0.113.7" })("/api/registry")).status);
+  assert.deepEqual([statuses[0], statuses.at(-1)], [404, 429]);
+
+  const one = await organisation(spaces, "one");
+  const from = sendTo(spaces, { space: one.space, address: "203.0.113.9" });
+  let last = await from("/api/registry");
+  assert.equal(last.status, 200);
+  for (let i = 0; i < 6000 && last.status === 200; i++) last = await from("/api/registry");
   assert.equal(last.status, 429);
   assert.ok(Number(last.headers["retry-after"]) >= 1);
 });
 
-test("without storage a new copy starts empty; with it, it carries on", async () => {
+test("a new copy of the server carries on from the storage", async () => {
   const { publicKey } = await createDeviceKeys();
-  assert.equal((await ask(copy(), A, "/api/admin/claim", { publicKey })).status, 200);
-  assert.equal((await read(ask(copy(), A, "/api/registry"))).authorizer, null);
-
-  const { keep } = memory();
-  assert.equal((await ask(copy(keep), A, "/api/admin/claim", { publicKey })).status, 200);
-  assert.equal((await read(ask(copy(keep), A, "/api/registry"))).authorizer, publicKey);
+  const { keep } = storage();
+  const one = await organisation(copy(keep), "one");
+  assert.equal((await one.ask("/api/admin/claim", { publicKey })).status, 200);
+  assert.equal((await sendTo(copy(keep), one)("/api/registry")).body.authorizer, publicKey);
 });
 
 test("two copies at work on one space lose nothing", async () => {
-  const { keep, clashes } = memory();
-  const [one, two] = [copy(keep), copy(keep)];
-  await ask(one, A, "/api/registry");
-  await ask(two, A, "/api/registry");
+  const { keep, clashes } = storage();
+  const [a, b] = [copy(keep), copy(keep)];
+  const one = await organisation(a, "one");
+  const asks = [one.ask, sendTo(b, one)];
+  await Promise.all(asks.map((ask) => ask("/api/registry")));
   const phones = await Promise.all(Array.from({ length: 12 }, () => createDeviceKeys()));
-  const replies = await Promise.all(phones.map((p, i) => ask(i % 2 ? one : two, A, "/api/devices", { publicKey: p.publicKey })));
+  const replies = await Promise.all(phones.map((p, i) => asks[i % 2]("/api/devices", { publicKey: p.publicKey })));
   assert.deepEqual(replies.map((r) => r.status), phones.map(() => 201));
   assert.ok(clashes() > 0, "they did get in each other's way");
-  const third = copy(keep);
-  const known = await Promise.all(phones.map((p) => ask(third, A, `/api/devices/${p.deviceId}/data`)));
+  const third = sendTo(copy(keep), one);
   // Unsigned, so refused; but an unknown phone would be refused for that instead.
-  for (const reply of known) assert.notEqual(JSON.parse(reply.body.toString()).reason, "unknown-device");
+  for (const p of phones) assert.notEqual((await third(`/api/devices/${p.deviceId}/data`)).body.reason, "unknown-device");
 });
 
 test("only a change is stored", async () => {
-  const { keep, kept } = memory();
-  const spaces = copy(keep);
-  const { publicKey } = await createDeviceKeys();
-  await ask(spaces, A, "/api/admin/claim", { publicKey });
-  const { version } = kept.get(A)!;
-  for (let i = 0; i < 3; i++) await ask(spaces, A, "/api/registry");
-  assert.equal(kept.get(A)!.version, version);
+  const { keep, kept } = storage();
+  const { ask, space } = await organisation(copy(keep), "one");
+  await ask("/api/admin/claim", { publicKey: (await createDeviceKeys()).publicKey });
+  const { version } = kept.get(space)!;
+  for (let i = 0; i < 3; i++) await ask("/api/registry");
+  assert.equal(kept.get(space)!.version, version);
 });
 
 test("storage that doesn't answer is a server that's down, and nothing is taken as done", async () => {
-  const { keep } = memory();
+  const { keep } = storage();
+  const one = await organisation(copy(keep), "one");
   const { publicKey } = await createDeviceKeys();
-  const spaces = copy({ ...keep, save: async () => { throw new Error("no storage"); } });
-  assert.equal((await ask(spaces, A, "/api/admin/claim", { publicKey })).status, 503);
-  const down = copy({ ...keep, version: async () => { throw new Error("no storage"); } });
-  assert.equal((await ask(down, A, "/api/registry")).status, 503);
-  assert.equal((await read(ask(copy(keep), A, "/api/registry"))).authorizer, null);
+  const fails = async () => {
+    throw new Error("no storage");
+  };
+  assert.equal((await sendTo(copy({ ...keep, save: fails }), one)("/api/admin/claim", { publicKey })).status, 503);
+  assert.equal((await sendTo(copy({ ...keep, version: fails, load: fails }), one)("/api/registry")).status, 503);
+  assert.equal((await one.ask("/api/registry")).body.authorizer, null);
 });
 
 test("a copy holds a limited number of spaces, and lets the one unused for longest go", async () => {
-  const { keep } = memory();
+  const { keep } = storage();
   const spaces = copy(keep, 2);
+  const [one, two, three] = [await organisation(spaces, "one"), await organisation(spaces, "two"), await organisation(spaces, "three")];
   const { publicKey } = await createDeviceKeys();
-  await ask(spaces, A, "/api/admin/claim", { publicKey });
-  await ask(spaces, B, "/api/registry");
-  await ask(spaces, "c".repeat(22), "/api/registry");
+  await one.ask("/api/admin/claim", { publicKey });
+  await two.ask("/api/registry");
+  await three.ask("/api/registry");
   assert.equal(spaces.size, 2);
-  assert.equal((await read(ask(spaces, A, "/api/registry"))).authorizer, publicKey, "and gets it back from storage");
+  assert.equal((await one.ask("/api/registry")).body.authorizer, publicKey, "and gets it back from storage");
 });
 
 test("the storage speaks Redis over HTTPS, and there is none without its address and token", async () => {
@@ -182,7 +181,9 @@ test("the storage speaks Redis over HTTPS, and there is none without its address
   assert.equal(await keep.save(A, 3, Buffer.from("next")), true);
   assert.equal(await keep.save(A, 3, Buffer.from("next")), false, "somebody else was first");
   assert.equal(await keep.version(A), 0);
-  assert.deepEqual(sent.map((s) => s[0]), ["HGET", "HMGET", "EVAL", "EVAL", "HGET"]);
+  await keep.drop(A);
+  assert.deepEqual(sent.map((s) => s[0]), ["HGET", "HMGET", "EVAL", "EVAL", "HGET", "DEL"]);
+  assert.ok(!JSON.stringify(sent).includes("EXPIRE"), "nothing runs out by itself");
 });
 
 test("a link brings a device into a space, and a site's code along with it", () => {
@@ -204,12 +205,10 @@ test("the function Vercel gets is one file that runs by itself", async () => {
   await once(web, "listening");
   const at = `http://127.0.0.1:${(web.address() as AddressInfo).port}`;
   try {
-    const { publicKey } = await createDeviceKeys();
-    const post = (url: string, body: object) => fetch(at + url, { method: "POST", headers: { ...cookie(newName()), "content-type": "application/json" }, body: JSON.stringify(body) });
+    const post = (url: string, body: object) => fetch(at + url, { method: "POST", headers: { cookie: `qg_organisation=${A}`, "content-type": "application/json" }, body: JSON.stringify(body) });
     assert.equal((await fetch(`${at}/api/health`)).status, 200);
-    assert.equal((await post("/api/admin/claim", { publicKey })).status, 200);
-    assert.equal((await post("/api/admin/claim", { publicKey: 1 })).status, 400);
-    assert.equal((await post("/api/admin/claim", { publicKey: "x".repeat(2 ** 21) })).status, 413);
+    assert.equal((await post("/api/account/sign-in", { name: "x" })).status, 503, "it has no storage here");
+    assert.equal((await post("/api/devices", { publicKey: "x".repeat(2 ** 21) })).status, 413);
   } finally {
     web.closeAllConnections();
     web.close();

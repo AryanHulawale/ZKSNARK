@@ -2,6 +2,7 @@
 
 import { lazy, type ComponentType } from "react";
 import { canInvite } from "../shared/server.ts";
+import { hosted } from "../shared/space.ts";
 import { ADMIN_PARTS, DEVELOPER_PARTS, INDUSTRY_PARTS, LAB_PARTS, PHONE_PARTS, VERIFIER_PARTS, type Part } from "./places.ts";
 
 export type Screen = Part & { what: string; group: "Apps" | "Tools"; View: ComponentType; parts?: readonly Part[]; here?: () => boolean };
@@ -112,8 +113,17 @@ export const SCREENS: readonly Screen[] = [
     icon: "qr",
     group: "Tools",
     what: "Open this app on a phone nearby by scanning a code.",
-    here: canInvite,
+    here: () => hosted || canInvite(),
     View: view(async () => (await import("../connect/ConnectScreen.tsx")).ConnectScreen),
+  },
+  {
+    to: "/account",
+    name: "Account",
+    icon: "key",
+    group: "Tools",
+    what: "Sign in with your username and password, or create an account for your organisation.",
+    here: () => hosted,
+    View: view(async () => (await import("../account/AccountScreen.tsx")).AccountScreen),
   },
 ];
 

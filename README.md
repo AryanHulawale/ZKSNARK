@@ -116,9 +116,10 @@ warning: keys, GPS and the camera.
 
 ## On the internet
 
-Push the repository to GitHub and import it on Vercel. `vercel.json` has the settings. There every
-visitor gets a QueryGuard of their own, called a space. Data lasts only once a Redis database is
-connected: [Put it on Vercel](docs/website.md#14-put-it-on-vercel) has the steps.
+Push the repository to GitHub and import it on Vercel. `vercel.json` has the settings. The demo and
+everything else then work in each visitor's browser, without an account. Once a Redis database is
+connected, people can also sign up, and use the same organisation from any computer or phone, with a
+username for each person: [Put it on Vercel](docs/website.md#14-put-it-on-vercel) has the steps.
 
 ## Commands and settings
 
@@ -213,7 +214,7 @@ for a courier with 14 stops a day, who runs into the daily limit.
 
 ## Tests
 
-`npm test` runs 889 tests, and `npm run lab:test` another 111. Each takes a few minutes. They make real
+`npm test` runs 913 tests, and `npm run lab:test` another 111. Each takes a few minutes. They make real
 proofs and try to break every rule. To see whether they would notice a mistake, we put 650 mistakes
 into the code, one at a time. For 649 of them a test failed, and the last one changes nothing.
 
@@ -265,8 +266,11 @@ tests that ask the circuit for a proof it must refuse.
   recordings from real phones.
 - **Maps come from OpenStreetMap's servers** unless you name others. Those are for light use, and they
   learn the area on screen. That is why the phone shows no map while it uses its real position.
-- **On Vercel each space is stored whole** after every change. That suits trials, not many phones
-  in one space.
+- **On Vercel each organisation is stored whole** after every change. That suits a class or an office,
+  not thousands of phones.
+- **Accounts are for the public website.** A server of your own has one admin's browser, and a recovery
+  file to go on in another.
+- **There is no password reset by email.** Another admin gives a new password.
 - **SQLite in Node.js** is still marked experimental.
 - **Nobody independent has checked the security,** and no lawyer the suggested setups.
 
