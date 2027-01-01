@@ -318,15 +318,30 @@ still try to guess a weak password, so choose a long one.
 Accounts need storage, because Vercel's servers have no lasting disk. Until it is connected, the
 website says that accounts aren't open yet, and everything else works in the browser.
 
-1. In the project on Vercel, open **Storage** and add **Upstash for Redis**. It has a free plan.
-2. Connect it to the project. That sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`. The names
-   `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` work too.
-3. Deploy again. **Sign in** then offers new accounts.
+With **Supabase**, which has a free plan:
 
-An organisation is stored after every change, and kept until an admin deletes it. Every request asks
-Redis at least once, and an open phone asks about every 12 seconds, so keep an eye on the plan's
-limits. Each organisation is stored whole, which suits a class or an office rather than thousands of
-phones.
+1. On supabase.com, make a new project. Choose the region **South Asia (Mumbai)**: the website's
+   server runs there too.
+2. Open **SQL Editor**, paste all of [supabase.sql](supabase.sql), and press **Run**. That makes the
+   one table the website needs, closed to everybody but its server.
+3. In the project on Vercel, open **Settings**, **Environment Variables**, and add two:
+   - `SUPABASE_URL`, the project's address, such as `https://abcdefgh.supabase.co`
+   - `SUPABASE_SECRET_KEY`, the **secret key** from Supabase's **Settings**, **API Keys**. The older
+     `service_role` key works too, as `SUPABASE_SERVICE_ROLE_KEY`. Mark it as sensitive.
+4. Deploy again. **Sign in** then offers new accounts.
+
+**Keep the secret key secret.** Whoever has it can read and delete everything in the database. It
+belongs in Vercel's settings and nowhere else: not in the code, not in a chat.
+
+A free Supabase project is paused after a week in which nobody used it. Open it on supabase.com and
+press **Restore**. The data is still there.
+
+**Upstash for Redis** works as well: add it under **Storage** in the project on Vercel, which sets
+`KV_REST_API_URL` and `KV_REST_API_TOKEN`. Its free plan counts every request, and an open phone asks
+about every 12 seconds. If both are connected, the website uses Supabase.
+
+An organisation is stored after every change, and kept until an admin deletes it. Each one is stored
+whole, which suits a class or an office rather than thousands of phones.
 
 **For one organisation with lasting data, use a server of its own**: [operations.md](operations.md)
 has the steps, with Docker or without. Webhooks need one too, because on Vercel nothing runs between
@@ -356,7 +371,7 @@ flowchart LR
   end
   C -->|signed messages| S[API: apps/api]
   S --> D[(SQLite)]
-  D -.->|on Vercel| R[(Redis)]
+  D -.->|on Vercel| R[(Supabase or Redis)]
 ```
 
 | Part | Made with | Where |
@@ -385,6 +400,8 @@ only starts React.
 | "Another browser is the admin", on your computer | Use that browser, or run `npm run admin -- setup` and type the code in |
 | "Another browser is the admin", on the public website | You came in by a link for phones. An admin signs in with username and password |
 | "Accounts aren't open yet" | [Connect the database](#connect-the-database). The demo works without |
+| "Its table isn't there yet" | Run [supabase.sql](supabase.sql) in Supabase's SQL Editor |
+| "The database didn't answer" | A free Supabase project is paused after a week without use. Restore it on supabase.com |
 | You are signed out by itself | An admin gave you a new password, or 30 days are over |
 | A new zone or verifier has no effect | Press **Review and publish** on the Admin screen |
 | The verifier can't ask | Its key has to be approved and published, and the phone's owner has to switch it on under **Who may ask** |

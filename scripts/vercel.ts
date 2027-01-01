@@ -61,6 +61,7 @@ export async function buildFunction(folder: string): Promise<void> {
     shouldAddHelpers: false,
     memory: 1024,
     maxDuration: 30,
+    regions: ["bom1"], // Mumbai: near the people who use it, and near the database
   };
   await writeFile(path.join(folder, ".vc-config.json"), JSON.stringify(config, null, 2));
   await writeFile(path.join(folder, "package.json"), JSON.stringify({ type: "module" }));

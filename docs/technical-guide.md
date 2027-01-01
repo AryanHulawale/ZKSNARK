@@ -181,7 +181,7 @@ are small files of our own.
 ### Running it
 
 **Docker** with **Caddy** (a web server that arranges HTTPS by itself), or **Vercel** for the public
-website, with **Redis** for its accounts. **GitHub Actions** can run every check on each push.
+website, with **Supabase** (a hosted PostgreSQL database) for its accounts. **GitHub Actions** can run every check on each push.
 
 ### What we chose against
 
@@ -924,7 +924,8 @@ website.
 - without an account, the whole server runs **inside the visitor's page** (`apps/web/src/local/`). It is
   the same rules on a store in memory, kept in IndexedDB. A test sends the same requests to this one and
   to the real one, and compares the answers. The live demo always works this way;
-- with an account, an **organisation** has a server of its own, kept in a **Redis** database;
+- with an account, an **organisation** has a server of its own, kept in a **Supabase** database: one table, with a row for each
+  organisation and each user;
 - webhooks and client programs don't work there, because nothing keeps running.
 
 **HTTPS is a must for phones.** Browsers give GPS, camera and keys only to secure pages. On a local
@@ -950,7 +951,7 @@ It was built in steps, each one working before the next began:
 
 **Three kinds of testing:**
 
-1. **Automatic tests.** 913 in TypeScript and 111 in Python. Many run a whole question with a
+1. **Automatic tests.** 919 in TypeScript and 111 in Python. Many run a whole question with a
    real proof.
 2. **Breaking it on purpose.** A test that can't fail is worthless. So we put mistakes into the code, one
    at a time ("skip the signature check"), and see whether a test notices. This is called **mutation

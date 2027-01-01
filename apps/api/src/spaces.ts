@@ -22,7 +22,7 @@ import { SqliteStore } from "../../../packages/core/src/store.ts";
 import { SPACE, SPACE_COOKIE } from "../../../packages/core/src/wire.ts";
 import { Accounts, type Reply } from "./accounts.ts";
 import { buildApp } from "./app.ts";
-import type { Keep } from "./keep.ts";
+import { NotSetUp, type Keep } from "./keep.ts";
 import { Limiter, type Limit } from "./limits.ts";
 import { OPEN_STREET_MAP } from "./pagePolicy.ts";
 
@@ -119,7 +119,7 @@ export class Spaces {
       reply = await accounts.answer({ method, path, cookies: headers.cookie as string | undefined, address, secure: headers["x-forwarded-proto"] === "https", json, body: sent });
     } catch (error) {
       console.error(error);
-      reply = { status: 503, body: { error: "unavailable", message: "The database didn't answer. Try again in a moment." } };
+      reply = { status: 503, body: { error: "unavailable", message: error instanceof NotSetUp ? error.message : "The database didn't answer. Try again in a moment." } };
     }
     return say(reply.status, reply.body, reply.cookie ? { "set-cookie": reply.cookie } : {});
   }
